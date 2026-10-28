@@ -65,6 +65,13 @@ async function main() {
               "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            ALTER TABLE "model_assets" ALTER COLUMN "local_file_path" DROP NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS "model_asset_blobs" (
+              "asset_id" UUID PRIMARY KEY REFERENCES "model_assets"("id") ON DELETE CASCADE,
+              "data" BYTEA NOT NULL
+            );
+
             IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'model_assets') THEN
               ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "source_type" VARCHAR(20) DEFAULT 'GENERATION';
               ALTER TABLE "model_assets" ALTER COLUMN "generation_job_id" DROP NOT NULL;

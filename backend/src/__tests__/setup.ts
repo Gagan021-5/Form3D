@@ -29,6 +29,11 @@ vi.mock('../config/database.js', () => {
         create: vi.fn(),
         delete: vi.fn(),
       },
+      modelAssetBlob: {
+        create: vi.fn(),
+        findUnique: vi.fn(),
+        delete: vi.fn(),
+      },
       $connect: vi.fn(),
       $disconnect: vi.fn(),
     },

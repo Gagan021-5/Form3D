@@ -75,7 +75,8 @@ export function getAbsolutePath(relativePath: string): string {
 /**
  * Check if a file exists in storage.
  */
-export async function fileExists(relativePath: string): Promise<boolean> {
+export async function fileExists(relativePath: string | null): Promise<boolean> {
+  if (!relativePath) return false;
   try {
     const absPath = getAbsolutePath(relativePath);
     await fsp.access(absPath, fs.constants.R_OK);
@@ -103,7 +104,8 @@ export async function getFileStats(
 /**
  * Delete a file from storage.
  */
-export async function deleteFile(relativePath: string): Promise<void> {
+export async function deleteFile(relativePath: string | null): Promise<void> {
+  if (!relativePath) return;
   try {
     const absPath = getAbsolutePath(relativePath);
     await fsp.unlink(absPath);

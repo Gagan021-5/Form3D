@@ -55,7 +55,7 @@ model ModelAsset {
   productId       String         @map("product_id") @db.Uuid
   generationJobId String?        @map("generation_job_id") @db.Uuid
   sourceType      String         @default("GENERATION") @map("source_type") @db.VarChar(20)
-  localFilePath   String         @map("local_file_path")
+  localFilePath   String?        @map("local_file_path")
   format          String         @db.VarChar(20)
   mimeType        String         @map("mime_type") @db.VarChar(100)
   fileSize        Int            @map("file_size")
@@ -63,8 +63,17 @@ model ModelAsset {
 
   product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
   generationJob GenerationJob? @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+  blob          ModelAssetBlob?
 
   @@index([productId])
   @@index([generationJobId])
   @@map("model_assets")
+}
+
+model ModelAssetBlob {
+  assetId String     @id @map("asset_id") @db.Uuid
+  data    Bytes      @db.ByteA
+  asset   ModelAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("model_asset_blobs")
 }

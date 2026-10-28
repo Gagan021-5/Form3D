@@ -178,20 +178,21 @@ async function downloadAndStoreModel(
 
     // Download the model
     const modelBuffer = await tripoProvider.downloadModel(modelUrl);
-
-    // Save to local storage
     const { relativePath, fileSize } = await saveModelFile(modelBuffer, 'glb');
 
     // Create model asset record
-    await prisma.modelAsset.create({
+    const asset = await prisma.modelAsset.create({
       data: {
         productId: job.productId,
         generationJobId: jobId,
         localFilePath: relativePath,
         format: 'glb',
         mimeType: 'model/gltf-binary',
-        fileSize: fileSize,
+        fileSize,
       },
+    });
+    await prisma.modelAssetBlob.create({
+      data: { assetId: asset.id, data: Uint8Array.from(modelBuffer) },
     });
 
     // Mark job as succeeded
@@ -205,7 +206,7 @@ async function downloadAndStoreModel(
     });
 
     console.log(
-      `[JobProcessor] Job ${jobId} completed successfully. Model saved to ${relativePath}`
+      `[JobProcessor] Job ${jobId} completed successfully. Model saved to ${relativePath} and PostgreSQL.`
     );
   } catch (err) {
     const errorMessage =

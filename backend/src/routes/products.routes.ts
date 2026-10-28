@@ -377,7 +377,6 @@ router.post(
           ? defaultName.charAt(0).toUpperCase() + defaultName.slice(1)
           : 'Untitled 3D Model');
 
-      // 1. Save model binary into storage
       const { relativePath, fileSize } = await saveModelFile(req.file.buffer, 'glb');
 
       // 2. Create Product record
@@ -399,6 +398,10 @@ router.post(
           mimeType: 'model/gltf-binary',
           fileSize,
         },
+      });
+
+      await prisma.modelAssetBlob.create({
+        data: { assetId: asset.id, data: Uint8Array.from(req.file.buffer) },
       });
 
       console.log(
@@ -472,7 +475,6 @@ router.post(
         );
       }
 
-      // Save new model binary
       const { relativePath, fileSize } = await saveModelFile(req.file.buffer, 'glb');
 
       // Create ModelAsset record
@@ -486,6 +488,10 @@ router.post(
           mimeType: 'model/gltf-binary',
           fileSize,
         },
+      });
+
+      await prisma.modelAssetBlob.create({
+        data: { assetId: asset.id, data: Uint8Array.from(req.file.buffer) },
       });
 
       res.status(201).json({
