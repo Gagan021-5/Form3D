@@ -2,6 +2,7 @@ import multer from 'multer';
 import { config } from '../config/env.js';
 import { ALLOWED_IMAGE_MIMES, MAX_MODEL_UPLOAD_SIZE_BYTES } from '@forma3d/shared';
 import path from 'path';
+import { randomUUID } from 'crypto';
 
 /**
  * Multer upload middleware configured for image uploads.
@@ -28,10 +29,13 @@ export const uploadImage = multer({
 
 /**
  * Multer upload middleware configured for 3D model (.glb) uploads.
- * Stores file in memory for binary signature verification before saving.
+ * Streams large GLBs to temporary disk instead of retaining the whole upload in RAM.
  */
 export const uploadModel = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, config.storage.modelsDir),
+    filename: (_req, _file, cb) => cb(null, `${randomUUID()}.glb`),
+  }),
   limits: {
     fileSize: config.upload.maxModelSizeBytes || MAX_MODEL_UPLOAD_SIZE_BYTES, // 100 MB default
     files: 1,

@@ -13,11 +13,11 @@ import {
   uploadImage,
   uploadModel,
   validateImageSignature,
-  validateGlbSignature,
 } from '../middleware/upload.js';
 import { saveUploadedImage, deleteFile } from '../services/storage.service.js';
 import { createAppError } from '../middleware/error-handler.js';
 import { config } from '../config/env.js';
+import { persistModelBlobChunks, removeTemporaryModel, validateGlbFile } from '../services/model-blob.service.js';
 
 const router = Router();
 
@@ -351,8 +351,7 @@ router.post(
       }
 
       // Validate GLB binary signature (glTF magic header)
-      const sig = validateGlbSignature(req.file.buffer);
-      if (!sig.valid) {
+      if (!(await validateGlbFile(req.file.path))) {
         throw createAppError(
           'Invalid 3D model file. The uploaded file does not match the binary glTF (.glb) specification.',
           400,
@@ -378,13 +377,6 @@ router.post(
           : 'Untitled 3D Model');
 
       const fileSize = req.file.size;
-      // Reuse Multer's existing buffer as a view. Copying a 50+ MB GLB here
-      // needlessly doubles peak memory on Render's 512 MB free instance.
-      const modelBytes = new Uint8Array(
-        req.file.buffer.buffer as ArrayBuffer,
-        req.file.buffer.byteOffset,
-        req.file.buffer.byteLength
-      );
 
       // A model is not usable until its database blob exists. Commit the product,
       // asset metadata, and bytes atomically so failed blob writes cannot leave
@@ -407,14 +399,13 @@ router.post(
               fileSize,
             },
           });
-          await tx.modelAssetBlob.create({
-            data: { assetId: createdAsset.id, data: modelBytes },
-          });
+          await persistModelBlobChunks(tx, createdAsset.id, req.file!.path);
           return { product: createdProduct, asset: createdAsset };
         }, { maxWait: 10_000, timeout: 120_000 }));
       } catch (err) {
         throw err;
       }
+      await removeTemporaryModel(req.file.path);
 
       console.log(
         `✓ Direct 3D model uploaded: "${finalName}" (${(fileSize / (1024 * 1024)).toFixed(
@@ -431,6 +422,7 @@ router.post(
         },
       });
     } catch (err) {
+      if (req.file?.path) await removeTemporaryModel(req.file.path).catch(() => undefined);
       if (err instanceof Error && err.message.includes('File too large')) {
         const maxMb = Math.round((config.upload.maxModelSizeBytes || MAX_MODEL_UPLOAD_SIZE_BYTES) / (1024 * 1024));
         res.status(400).json({
@@ -478,8 +470,7 @@ router.post(
         throw createAppError('No 3D model file provided', 400, 'NO_FILE');
       }
 
-      const sig = validateGlbSignature(req.file.buffer);
-      if (!sig.valid) {
+      if (!(await validateGlbFile(req.file.path))) {
         throw createAppError(
           'Invalid 3D model file. The uploaded file does not match the binary glTF (.glb) specification.',
           400,
@@ -488,11 +479,6 @@ router.post(
       }
 
       const fileSize = req.file.size;
-      const modelBytes = new Uint8Array(
-        req.file.buffer.buffer as ArrayBuffer,
-        req.file.buffer.byteOffset,
-        req.file.buffer.byteLength
-      );
 
       let asset;
       try {
@@ -508,14 +494,13 @@ router.post(
               fileSize,
             },
           });
-          await tx.modelAssetBlob.create({
-            data: { assetId: createdAsset.id, data: modelBytes },
-          });
+          await persistModelBlobChunks(tx, createdAsset.id, req.file!.path);
           return createdAsset;
         }, { maxWait: 10_000, timeout: 120_000 });
       } catch (err) {
         throw err;
       }
+      await removeTemporaryModel(req.file.path);
 
       res.status(201).json({
         success: true,
@@ -525,6 +510,7 @@ router.post(
         },
       });
     } catch (err) {
+      if (req.file?.path) await removeTemporaryModel(req.file.path).catch(() => undefined);
       if (err instanceof Error && err.message.includes('File too large')) {
         const maxMb = Math.round((config.upload.maxModelSizeBytes || MAX_MODEL_UPLOAD_SIZE_BYTES) / (1024 * 1024));
         res.status(400).json({

@@ -72,6 +72,13 @@ async function main() {
               "data" BYTEA NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS "model_asset_blob_chunks" (
+              "asset_id" UUID NOT NULL REFERENCES "model_assets"("id") ON DELETE CASCADE,
+              "chunk_index" INTEGER NOT NULL,
+              "data" BYTEA NOT NULL,
+              PRIMARY KEY ("asset_id", "chunk_index")
+            );
+
             IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'model_assets') THEN
               ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "source_type" VARCHAR(20) DEFAULT 'GENERATION';
               ALTER TABLE "model_assets" ALTER COLUMN "generation_job_id" DROP NOT NULL;

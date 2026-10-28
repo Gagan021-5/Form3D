@@ -64,6 +64,7 @@ model ModelAsset {
   product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
   generationJob GenerationJob? @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
   blob          ModelAssetBlob?
+  blobChunks    ModelAssetBlobChunk[]
 
   @@index([productId])
   @@index([generationJobId])
@@ -76,4 +77,14 @@ model ModelAssetBlob {
   asset   ModelAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@map("model_asset_blobs")
+}
+
+model ModelAssetBlobChunk {
+  assetId    String     @map("asset_id") @db.Uuid
+  chunkIndex Int        @map("chunk_index")
+  data       Bytes      @db.ByteA
+  asset      ModelAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, chunkIndex])
+  @@map("model_asset_blob_chunks")
 }

@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { once } from 'events';
 import prisma from '../config/database.js';
 import { assetIdParamSchema } from '@forma3d/shared';
 import { validateParams } from '../middleware/validation.js';
@@ -6,6 +7,17 @@ import { createAppError } from '../middleware/error-handler.js';
 import { getAbsolutePath, fileExists, deleteFile } from '../services/storage.service.js';
 
 const router = Router();
+
+async function streamDatabaseChunks(assetId: string, res: Response): Promise<void> {
+  for (let chunkIndex = 0; ; chunkIndex += 1) {
+    const chunk = await prisma.modelAssetBlobChunk.findUnique({
+      where: { assetId_chunkIndex: { assetId, chunkIndex } },
+    });
+    if (!chunk) break;
+    if (!res.write(Buffer.from(chunk.data))) await once(res, 'drain');
+  }
+  res.end();
+}
 
 // ─── GET /assets/:id/download ───────────────────────────────────────
 router.get(
@@ -25,7 +37,8 @@ router.get(
 
       // Check file exists
       const hasDatabaseBlob = Boolean(asset.blob?.data);
-      const exists = hasDatabaseBlob || await fileExists(asset.localFilePath);
+      const hasDatabaseChunks = (await prisma.modelAssetBlobChunk.count({ where: { assetId: id } })) > 0;
+      const exists = hasDatabaseBlob || hasDatabaseChunks || await fileExists(asset.localFilePath);
       if (!exists) {
         throw createAppError(
           'Model file not found on disk. It may have been deleted.',
@@ -47,6 +60,8 @@ router.get(
 
       if (hasDatabaseBlob) {
         res.send(Buffer.from(asset.blob!.data));
+      } else if (hasDatabaseChunks) {
+        await streamDatabaseChunks(id, res);
       } else {
         res.sendFile(getAbsolutePath(asset.localFilePath!), (err) => {
           if (err && !res.headersSent) next(createAppError('Error downloading file', 500, 'DOWNLOAD_ERROR'));
@@ -76,7 +91,8 @@ router.get(
       }
 
       const hasDatabaseBlob = Boolean(asset.blob?.data);
-      const exists = hasDatabaseBlob || await fileExists(asset.localFilePath);
+      const hasDatabaseChunks = (await prisma.modelAssetBlobChunk.count({ where: { assetId: id } })) > 0;
+      const exists = hasDatabaseBlob || hasDatabaseChunks || await fileExists(asset.localFilePath);
       if (!exists) {
         throw createAppError(
           'This model file is missing from both PostgreSQL and local storage. Re-upload the GLB to restore it.',
@@ -94,6 +110,8 @@ router.get(
 
       if (hasDatabaseBlob) {
         res.send(Buffer.from(asset.blob!.data));
+      } else if (hasDatabaseChunks) {
+        await streamDatabaseChunks(id, res);
       } else {
         res.sendFile(getAbsolutePath(asset.localFilePath!), (err) => {
           if (err && !res.headersSent) next(createAppError('Error serving file', 500, 'SERVE_ERROR'));
