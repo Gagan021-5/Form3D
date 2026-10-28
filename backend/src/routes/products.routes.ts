@@ -15,7 +15,7 @@ import {
   validateImageSignature,
   validateGlbSignature,
 } from '../middleware/upload.js';
-import { saveUploadedImage, saveModelFile, deleteFile } from '../services/storage.service.js';
+import { saveUploadedImage, deleteFile } from '../services/storage.service.js';
 import { createAppError } from '../middleware/error-handler.js';
 import { config } from '../config/env.js';
 
@@ -377,7 +377,14 @@ router.post(
           ? defaultName.charAt(0).toUpperCase() + defaultName.slice(1)
           : 'Untitled 3D Model');
 
-      const { relativePath, fileSize } = await saveModelFile(req.file.buffer, 'glb');
+      const fileSize = req.file.size;
+      // Reuse Multer's existing buffer as a view. Copying a 50+ MB GLB here
+      // needlessly doubles peak memory on Render's 512 MB free instance.
+      const modelBytes = new Uint8Array(
+        req.file.buffer.buffer as ArrayBuffer,
+        req.file.buffer.byteOffset,
+        req.file.buffer.byteLength
+      );
 
       // A model is not usable until its database blob exists. Commit the product,
       // asset metadata, and bytes atomically so failed blob writes cannot leave
@@ -394,19 +401,18 @@ router.post(
               productId: createdProduct.id,
               generationJobId: null,
               sourceType: 'UPLOAD',
-              localFilePath: relativePath,
+              localFilePath: null,
               format: 'glb',
               mimeType: 'model/gltf-binary',
               fileSize,
             },
           });
           await tx.modelAssetBlob.create({
-            data: { assetId: createdAsset.id, data: Uint8Array.from(req.file!.buffer) },
+            data: { assetId: createdAsset.id, data: modelBytes },
           });
           return { product: createdProduct, asset: createdAsset };
         }, { maxWait: 10_000, timeout: 120_000 }));
       } catch (err) {
-        await deleteFile(relativePath);
         throw err;
       }
 
@@ -481,7 +487,12 @@ router.post(
         );
       }
 
-      const { relativePath, fileSize } = await saveModelFile(req.file.buffer, 'glb');
+      const fileSize = req.file.size;
+      const modelBytes = new Uint8Array(
+        req.file.buffer.buffer as ArrayBuffer,
+        req.file.buffer.byteOffset,
+        req.file.buffer.byteLength
+      );
 
       let asset;
       try {
@@ -491,19 +502,18 @@ router.post(
               productId: id,
               generationJobId: null,
               sourceType: 'UPLOAD',
-              localFilePath: relativePath,
+              localFilePath: null,
               format: 'glb',
               mimeType: 'model/gltf-binary',
               fileSize,
             },
           });
           await tx.modelAssetBlob.create({
-            data: { assetId: createdAsset.id, data: Uint8Array.from(req.file!.buffer) },
+            data: { assetId: createdAsset.id, data: modelBytes },
           });
           return createdAsset;
         }, { maxWait: 10_000, timeout: 120_000 });
       } catch (err) {
-        await deleteFile(relativePath);
         throw err;
       }
 
