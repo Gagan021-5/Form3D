@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
@@ -25,6 +25,9 @@ export function ViewerPage() {
   const [category, setCategory] = useState('');
   const [isUpdatingCategory, setIsUpdatingCategory] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [isRestoringModel, setIsRestoringModel] = useState(false);
+  const [restoreError, setRestoreError] = useState(null);
+  const modelFileInputRef = useRef(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -110,6 +113,27 @@ export function ViewerPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleRestoreModel = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !product || product.isDemo) return;
+
+    setRestoreError(null);
+    setIsRestoringModel(true);
+    try {
+      const updated = await api.uploadProductModel(product.id, file);
+      const restoredAsset = updated.assets?.[0];
+      if (!restoredAsset) throw new Error('The upload completed without returning a model asset.');
+
+      setProduct((prev) => ({ ...prev, assets: updated.assets }));
+      setAsset(restoredAsset);
+    } catch (err) {
+      setRestoreError(err.message || 'Could not restore this model. Please try again.');
+    } finally {
+      setIsRestoringModel(false);
+    }
   };
 
   if (loading) {
@@ -203,6 +227,26 @@ export function ViewerPage() {
 
         {/* Actions: AR Camera & Download */}
         <div className="flex items-center gap-2.5">
+          {!product.isDemo && (
+            <>
+              <input
+                ref={modelFileInputRef}
+                type="file"
+                accept=".glb,model/gltf-binary"
+                className="hidden"
+                onChange={handleRestoreModel}
+              />
+              <button
+                onClick={() => modelFileInputRef.current?.click()}
+                disabled={isRestoringModel}
+                className="px-3.5 py-2 text-xs font-medium border border-forma-border text-forma-text hover:bg-forma-muted disabled:opacity-60 rounded-lg flex items-center gap-1.5 transition-colors"
+                title="Upload the original GLB again to restore this model"
+              >
+                {isRestoringModel ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileBox className="w-3.5 h-3.5" />}
+                <span>{isRestoringModel ? 'Restoring…' : 'Re-upload GLB'}</span>
+              </button>
+            </>
+          )}
           <button
             onClick={() => {
               const arBtn = document.querySelector('button[title*="View in Your Room"]');
@@ -232,7 +276,11 @@ export function ViewerPage() {
         {/* Left: Interactive 3D Viewer */}
         <div className="lg:col-span-3 bg-forma-surface rounded-2xl border border-forma-border p-4 card-shadow">
           <div className="h-[400px] sm:h-[520px] w-full">
+            {restoreError && (
+              <p role="alert" className="mb-2 text-xs text-forma-error">{restoreError}</p>
+            )}
             <ModelViewer
+              key={asset.id}
               modelUrl={modelServeUrl}
               productName={product.name}
               onDownload={handleDownload}
