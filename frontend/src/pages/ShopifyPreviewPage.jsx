@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
-import { buildSceneViewerIntent } from '../utils/sceneViewer.js';
 import {
   ArrowLeft,
   Sparkles,
@@ -339,20 +338,9 @@ export function ShopifyPreviewPage() {
               <div className="space-y-2 pt-2">
                 <button
                   onClick={() => {
-                    const userAgent = (navigator.userAgent || '').toLowerCase();
-                    const isAndroid = userAgent.includes('android');
-                    const absoluteGlbUrl = new URL(
-                      api.getAssetServeUrl(assetData.id),
-                      window.location.origin
-                    ).href;
-
-                    if (isAndroid) {
-                      const sceneViewerUrl = buildSceneViewerIntent(absoluteGlbUrl, sanitizedTitle, window.location.href);
-                      if (sceneViewerUrl) window.location.href = sceneViewerUrl;
-                    } else {
-                      // Trigger modal in viewer or alert
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
+                    const arButton = document.querySelector('button[title*="View in Your Room"]');
+                    if (arButton) arButton.click();
+                    else window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className="w-full py-3 rounded-xl font-bold text-xs bg-forma-navy hover:bg-forma-navy/90 text-white transition-all shadow-forma flex items-center justify-center gap-2"
                 >

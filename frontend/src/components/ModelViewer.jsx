@@ -2,7 +2,6 @@ import { Suspense, useRef, useState, useMemo, useEffect, Component } from 'react
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, ContactShadows, useGLTF, Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { buildSceneViewerIntent } from '../utils/sceneViewer.js';
 import {
   RotateCcw,
   Play,
@@ -111,10 +110,34 @@ export function ModelViewer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [showARModal, setShowARModal] = useState(false);
+  const [showBrowserAR, setShowBrowserAR] = useState(false);
+  const [browserARReady, setBrowserARReady] = useState(false);
+  const [browserARError, setBrowserARError] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const containerRef = useRef(null);
   const controlsRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof customElements === 'undefined') return;
+    if (customElements.get('model-viewer')) {
+      setBrowserARReady(true);
+      return;
+    }
+
+    const scriptId = 'qibo-model-viewer-library';
+    let script = document.getElementById(scriptId);
+    if (!script) {
+      script = document.createElement('script');
+      script.id = scriptId;
+      script.type = 'module';
+      script.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js';
+      document.head.appendChild(script);
+    }
+    script.addEventListener('load', () => setBrowserARReady(true), { once: true });
+    script.addEventListener('error', () => setBrowserARError('Could not load the browser AR viewer. Check your internet connection and try again.'), { once: true });
+    customElements.whenDefined('model-viewer').then(() => setBrowserARReady(true)).catch(() => {});
+  }, []);
 
   const resetCamera = () => {
     if (controlsRef.current) {
@@ -159,15 +182,9 @@ export function ModelViewer({
       : new URL(modelUrl, window.location.origin).href;
 
     if (isAndroid) {
-      // Google Scene Viewer requires a public HTTPS URL.
-      if (!absoluteGlbUrl.startsWith('https://')) {
-        setShowARModal(true);
-        return;
-      }
-
-      // Launch Google Scene Viewer via Android Intent for genuine AR floor placement
-      const sceneViewerUrl = buildSceneViewerIntent(absoluteGlbUrl, productName, window.location.href);
-      if (sceneViewerUrl) window.location.href = sceneViewerUrl;
+      // Keep AR inside Chrome WebXR instead of launching the Google app. This
+      // avoids Scene Viewer app crashes and uses the browser's camera session.
+      if (absoluteGlbUrl.startsWith('https://')) setShowBrowserAR(true);
       else setShowARModal(true);
     } else if (isIOS) {
       // iOS Safari requires USDZ for native Quick Look AR. Show clear guidance modal.
@@ -403,18 +420,13 @@ export function ModelViewer({
               </p>
             </div>
 
-            {/* If on Android on local HTTP, provide intent launcher anyway */}
             {/android/i.test(navigator.userAgent || '') && (
-              <a
-                href={buildSceneViewerIntent(
-                  modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href,
-                  productName,
-                  window.location.href
-                ) || '#'}
+              <button
+                onClick={() => { setShowARModal(false); setShowBrowserAR(true); }}
                 className="block w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-forma-navy text-white hover:bg-forma-navy/90 transition-colors shadow-forma"
               >
-                Launch Scene Viewer Intent Now
-              </a>
+                Try AR in Browser
+              </button>
             )}
 
             <div className="flex items-center gap-2 pt-1">
@@ -431,6 +443,43 @@ export function ModelViewer({
                 Done
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Browser based Android AR: deliberately WebXR only, so it never opens
+          the external Google Scene Viewer app. */}
+      {showBrowserAR && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-forma-navy/70 backdrop-blur-sm">
+          <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white border border-forma-border shadow-forma-lg">
+            <div className="flex items-center justify-between gap-3 p-4 border-b border-forma-border">
+              <div>
+                <h3 className="text-sm font-bold text-forma-text">Place in Your Room</h3>
+                <p className="text-xs text-forma-text-secondary">Browser AR • camera stays in Chrome</p>
+              </div>
+              <button onClick={() => setShowBrowserAR(false)} className="px-3 py-1.5 rounded-lg border border-forma-border text-xs font-semibold text-forma-text">Close</button>
+            </div>
+            {browserARReady ? (
+              <model-viewer
+                src={modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href}
+                alt={productName}
+                ar
+                ar-modes="webxr"
+                ar-scale="fixed"
+                camera-controls
+                touch-action="pan-y"
+                style={{ width: '100%', height: 'min(68vh, 560px)', background: '#f1f4f8' }}
+              >
+                <button slot="ar-button" className="absolute bottom-5 left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-lg">
+                  Start Browser AR
+                </button>
+              </model-viewer>
+            ) : (
+              <div className="h-[min(68vh,560px)] flex items-center justify-center p-6 text-center text-sm text-forma-text-secondary">
+                {browserARError || 'Loading browser AR…'}
+              </div>
+            )}
+            <p className="px-4 pb-4 text-center text-[11px] text-forma-text-secondary">Tap Start Browser AR and allow camera access. Requires Chrome and an ARCore compatible Android phone.</p>
           </div>
         </div>
       )}

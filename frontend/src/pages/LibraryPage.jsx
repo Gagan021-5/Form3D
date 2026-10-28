@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
-import { buildSceneViewerIntent } from '../utils/sceneViewer.js';
 import {
   Layers,
   Search,
@@ -90,22 +89,7 @@ export function LibraryPage() {
     const asset = product.assets?.[0];
     if (!asset) return;
 
-    const serveUrl = api.getAssetServeUrl(asset.id);
-    const absoluteGlbUrl = serveUrl.startsWith('http')
-      ? serveUrl
-      : new URL(serveUrl, window.location.origin).href;
-
-    const userAgent = (navigator.userAgent || '').toLowerCase();
-    const isAndroid = userAgent.includes('android');
-
-    if (isAndroid && absoluteGlbUrl.startsWith('https://')) {
-      const fallbackUrl = window.location.origin + `/viewer/${product.id}`;
-      const sceneViewerUrl = buildSceneViewerIntent(absoluteGlbUrl, product.name, fallbackUrl);
-      if (sceneViewerUrl) window.location.href = sceneViewerUrl;
-      else window.location.href = `/viewer/${product.id}`;
-    } else {
-      window.location.href = `/viewer/${product.id}`;
-    }
+    window.location.href = `/viewer/${product.id}?ar=true`;
   };
 
   return (
