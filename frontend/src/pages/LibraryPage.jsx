@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
+import { buildSceneViewerIntent } from '../utils/sceneViewer.js';
 import {
   Layers,
   Search,
@@ -99,14 +100,9 @@ export function LibraryPage() {
 
     if (isAndroid && absoluteGlbUrl.startsWith('https://')) {
       const fallbackUrl = window.location.origin + `/viewer/${product.id}`;
-      const sceneViewerUrl = `intent://arvr.google.com/scene-viewer/1.0?file=${encodeURIComponent(
-        absoluteGlbUrl
-      )}&mode=ar_only&resizable=true&title=${encodeURIComponent(
-        product.name
-      )}#Intent;scheme=https;package=com.google.ar.core;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(
-        fallbackUrl
-      )};end;`;
-      window.location.href = sceneViewerUrl;
+      const sceneViewerUrl = buildSceneViewerIntent(absoluteGlbUrl, product.name, fallbackUrl);
+      if (sceneViewerUrl) window.location.href = sceneViewerUrl;
+      else window.location.href = `/viewer/${product.id}`;
     } else {
       window.location.href = `/viewer/${product.id}`;
     }

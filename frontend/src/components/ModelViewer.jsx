@@ -2,6 +2,7 @@ import { Suspense, useRef, useState, useMemo, useEffect, Component } from 'react
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, ContactShadows, useGLTF, Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { buildSceneViewerIntent } from '../utils/sceneViewer.js';
 import {
   RotateCcw,
   Play,
@@ -165,15 +166,9 @@ export function ModelViewer({
       }
 
       // Launch Google Scene Viewer via Android Intent for genuine AR floor placement
-      const sceneViewerUrl = `intent://arvr.google.com/scene-viewer/1.0?file=${encodeURIComponent(
-        absoluteGlbUrl
-      )}&mode=ar_only&resizable=true&title=${encodeURIComponent(
-        productName
-      )}#Intent;scheme=https;package=com.google.ar.core;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(
-        window.location.href
-      )};end;`;
-
-      window.location.href = sceneViewerUrl;
+      const sceneViewerUrl = buildSceneViewerIntent(absoluteGlbUrl, productName, window.location.href);
+      if (sceneViewerUrl) window.location.href = sceneViewerUrl;
+      else setShowARModal(true);
     } else if (isIOS) {
       // iOS Safari requires USDZ for native Quick Look AR. Show clear guidance modal.
       setShowARModal(true);
@@ -411,13 +406,11 @@ export function ModelViewer({
             {/* If on Android on local HTTP, provide intent launcher anyway */}
             {/android/i.test(navigator.userAgent || '') && (
               <a
-                href={`intent://arvr.google.com/scene-viewer/1.0?file=${encodeURIComponent(
-                  modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href
-                )}&mode=ar_only&resizable=true&title=${encodeURIComponent(
-                  productName
-                )}#Intent;scheme=https;package=com.google.ar.core;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(
+                href={buildSceneViewerIntent(
+                  modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href,
+                  productName,
                   window.location.href
-                )};end;`}
+                ) || '#'}
                 className="block w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-forma-navy text-white hover:bg-forma-navy/90 transition-colors shadow-forma"
               >
                 Launch Scene Viewer Intent Now

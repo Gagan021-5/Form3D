@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
+import { buildSceneViewerIntent } from '../utils/sceneViewer.js';
 import {
   ArrowLeft,
   Sparkles,
@@ -346,14 +347,8 @@ export function ShopifyPreviewPage() {
                     ).href;
 
                     if (isAndroid) {
-                      const sceneViewerUrl = `intent://arvr.google.com/scene-viewer/1.0?file=${encodeURIComponent(
-                        absoluteGlbUrl
-                      )}&mode=ar_only&resizable=true&title=${encodeURIComponent(
-                        sanitizedTitle
-                      )}#Intent;scheme=https;package=com.google.ar.core;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(
-                        window.location.href
-                      )};end;`;
-                      window.location.href = sceneViewerUrl;
+                      const sceneViewerUrl = buildSceneViewerIntent(absoluteGlbUrl, sanitizedTitle, window.location.href);
+                      if (sceneViewerUrl) window.location.href = sceneViewerUrl;
                     } else {
                       // Trigger modal in viewer or alert
                       window.scrollTo({ top: 0, behavior: 'smooth' });
