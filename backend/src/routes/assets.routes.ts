@@ -86,7 +86,7 @@ router.get(
       const exists = await fileExists(asset.localFilePath);
       if (!exists) {
         throw createAppError(
-          'Model file not found on disk.',
+          'Model file is missing from backend storage. If this is a Render deployment, attach a persistent disk mounted at /var/data and set DATA_DIR=/var/data. Files saved before the disk was attached must be uploaded again.',
           404,
           'FILE_NOT_FOUND'
         );
