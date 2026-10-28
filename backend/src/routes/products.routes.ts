@@ -379,30 +379,36 @@ router.post(
 
       const { relativePath, fileSize } = await saveModelFile(req.file.buffer, 'glb');
 
-      // 2. Create Product record
-      const product = await prisma.product.create({
-        data: {
-          name: finalName,
-          category: validCategory,
-        },
-      });
-
-      // 3. Create ModelAsset record linked directly to product (no generation job)
-      const asset = await prisma.modelAsset.create({
-        data: {
-          productId: product.id,
-          generationJobId: null,
-          sourceType: 'UPLOAD',
-          localFilePath: relativePath,
-          format: 'glb',
-          mimeType: 'model/gltf-binary',
-          fileSize,
-        },
-      });
-
-      await prisma.modelAssetBlob.create({
-        data: { assetId: asset.id, data: Uint8Array.from(req.file.buffer) },
-      });
+      // A model is not usable until its database blob exists. Commit the product,
+      // asset metadata, and bytes atomically so failed blob writes cannot leave
+      // a visible asset pointing at Render's ephemeral filesystem.
+      let product;
+      let asset;
+      try {
+        ({ product, asset } = await prisma.$transaction(async (tx) => {
+          const createdProduct = await tx.product.create({
+            data: { name: finalName, category: validCategory },
+          });
+          const createdAsset = await tx.modelAsset.create({
+            data: {
+              productId: createdProduct.id,
+              generationJobId: null,
+              sourceType: 'UPLOAD',
+              localFilePath: relativePath,
+              format: 'glb',
+              mimeType: 'model/gltf-binary',
+              fileSize,
+            },
+          });
+          await tx.modelAssetBlob.create({
+            data: { assetId: createdAsset.id, data: Uint8Array.from(req.file!.buffer) },
+          });
+          return { product: createdProduct, asset: createdAsset };
+        }, { maxWait: 10_000, timeout: 120_000 }));
+      } catch (err) {
+        await deleteFile(relativePath);
+        throw err;
+      }
 
       console.log(
         `✓ Direct 3D model uploaded: "${finalName}" (${(fileSize / (1024 * 1024)).toFixed(
@@ -477,22 +483,29 @@ router.post(
 
       const { relativePath, fileSize } = await saveModelFile(req.file.buffer, 'glb');
 
-      // Create ModelAsset record
-      const asset = await prisma.modelAsset.create({
-        data: {
-          productId: id,
-          generationJobId: null,
-          sourceType: 'UPLOAD',
-          localFilePath: relativePath,
-          format: 'glb',
-          mimeType: 'model/gltf-binary',
-          fileSize,
-        },
-      });
-
-      await prisma.modelAssetBlob.create({
-        data: { assetId: asset.id, data: Uint8Array.from(req.file.buffer) },
-      });
+      let asset;
+      try {
+        asset = await prisma.$transaction(async (tx) => {
+          const createdAsset = await tx.modelAsset.create({
+            data: {
+              productId: id,
+              generationJobId: null,
+              sourceType: 'UPLOAD',
+              localFilePath: relativePath,
+              format: 'glb',
+              mimeType: 'model/gltf-binary',
+              fileSize,
+            },
+          });
+          await tx.modelAssetBlob.create({
+            data: { assetId: createdAsset.id, data: Uint8Array.from(req.file!.buffer) },
+          });
+          return createdAsset;
+        }, { maxWait: 10_000, timeout: 120_000 });
+      } catch (err) {
+        await deleteFile(relativePath);
+        throw err;
+      }
 
       res.status(201).json({
         success: true,
