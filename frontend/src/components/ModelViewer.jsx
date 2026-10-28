@@ -113,10 +113,44 @@ export function ModelViewer({
   const [showBrowserAR, setShowBrowserAR] = useState(false);
   const [browserARReady, setBrowserARReady] = useState(false);
   const [browserARError, setBrowserARError] = useState(null);
+  const [browserARProgress, setBrowserARProgress] = useState(0);
+  const [browserARModelLoaded, setBrowserARModelLoaded] = useState(false);
+  const [browserARStatus, setBrowserARStatus] = useState('idle');
   const [copiedLink, setCopiedLink] = useState(false);
 
   const containerRef = useRef(null);
   const controlsRef = useRef(null);
+  const browserARViewerRef = useRef(null);
+
+  useEffect(() => {
+    if (!showBrowserAR || !browserARReady || !browserARViewerRef.current) return;
+    const viewer = browserARViewerRef.current;
+    const onProgress = (event) => {
+      const progress = event.detail?.totalProgress;
+      if (Number.isFinite(progress)) setBrowserARProgress(Math.max(0, Math.min(1, progress)));
+    };
+    const onLoad = () => setBrowserARModelLoaded(true);
+    const onError = () => setBrowserARError('The model could not be prepared for AR. Close this window and try again.');
+    const onARStatus = (event) => {
+      const status = event.detail?.status;
+      if (status === 'session-started') setBrowserARStatus('started');
+      else if (status === 'failed') setBrowserARStatus('failed');
+    };
+    viewer.addEventListener('progress', onProgress);
+    viewer.addEventListener('load', onLoad);
+    viewer.addEventListener('error', onError);
+    viewer.addEventListener('ar-status', onARStatus);
+    return () => {
+      viewer.removeEventListener('progress', onProgress);
+      viewer.removeEventListener('load', onLoad);
+      viewer.removeEventListener('error', onError);
+      viewer.removeEventListener('ar-status', onARStatus);
+    };
+  }, [showBrowserAR, browserARReady]);
+
+  useEffect(() => {
+    if (showBrowserAR) useGLTF.clear(modelUrl);
+  }, [showBrowserAR, modelUrl]);
 
   useEffect(() => {
     if (typeof customElements === 'undefined') return;
@@ -238,8 +272,8 @@ export function ModelViewer({
       aria-label={`3D viewer for ${productName}`}
       className={`relative w-full min-h-[350px] sm:min-h-[440px] rounded-2xl overflow-hidden bg-gradient-to-b from-[#F7F9FC] to-[#EEF2F7] border border-forma-border card-shadow select-none ${className}`}
     >
-      {/* Studio 3D Canvas */}
-      <ThreeErrorBoundary
+      {/* Release the studio WebGL context before opening the camera viewer. */}
+      {!showBrowserAR && <ThreeErrorBoundary
         fallback={(err) => (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 bg-forma-muted text-center">
             <AlertCircle className="w-8 h-8 text-forma-error mb-2" />
@@ -299,7 +333,7 @@ export function ModelViewer({
             maxPolarAngle={Math.PI / 2 + 0.15}
           />
         </Canvas>
-      </ThreeErrorBoundary>
+      </ThreeErrorBoundary>}
 
       {/* Unified Floating Toolbar Controls */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center pointer-events-none max-w-[calc(100%-1.5rem)]">
@@ -457,23 +491,35 @@ export function ModelViewer({
                 <h3 className="text-sm font-bold text-forma-text">Place in Your Room</h3>
                 <p className="text-xs text-forma-text-secondary">Browser AR • camera stays in Chrome</p>
               </div>
-              <button onClick={() => setShowBrowserAR(false)} className="px-3 py-1.5 rounded-lg border border-forma-border text-xs font-semibold text-forma-text">Close</button>
+              <button onClick={() => { setShowBrowserAR(false); setBrowserARStatus('idle'); }} className="px-3 py-1.5 rounded-lg border border-forma-border text-xs font-semibold text-forma-text">Close</button>
             </div>
             {browserARReady ? (
-              <model-viewer
-                src={modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href}
-                alt={productName}
-                ar
-                ar-modes="webxr"
-                ar-scale="fixed"
-                camera-controls
-                touch-action="pan-y"
-                style={{ width: '100%', height: 'min(68vh, 560px)', background: '#f1f4f8' }}
-              >
-                <button slot="ar-button" className="absolute bottom-5 left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-lg">
-                  Start Browser AR
-                </button>
-              </model-viewer>
+              <div className="relative">
+                <model-viewer
+                  ref={browserARViewerRef}
+                  src={modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href}
+                  alt={productName}
+                  ar
+                  ar-modes="webxr"
+                  ar-scale="fixed"
+                  camera-controls
+                  touch-action="pan-y"
+                  loading="eager"
+                  style={{ width: '100%', height: 'min(68vh, 560px)', background: '#f1f4f8' }}
+                >
+                  <button slot="ar-button" onClick={() => setBrowserARStatus('starting')} className="absolute bottom-5 left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-lg">
+                    Start Browser AR
+                  </button>
+                </model-viewer>
+                {!browserARModelLoaded && (
+                  <div className="absolute inset-x-5 bottom-20 rounded-xl bg-white/95 p-3 text-center shadow-lg pointer-events-none">
+                    <p className="text-xs font-semibold text-forma-text">Preparing model for camera… {Math.round(browserARProgress * 100)}%</p>
+                    <div className="mt-2 h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${Math.round(browserARProgress * 100)}%` }} /></div>
+                  </div>
+                )}
+                {browserARStatus === 'starting' && <p className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-forma-text shadow">Starting camera…</p>}
+                {browserARStatus === 'failed' && <p className="absolute inset-x-4 top-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 shadow">AR did not start. Check camera permission and phone AR support.</p>}
+              </div>
             ) : (
               <div className="h-[min(68vh,560px)] flex items-center justify-center p-6 text-center text-sm text-forma-text-secondary">
                 {browserARError || 'Loading browser AR…'}
