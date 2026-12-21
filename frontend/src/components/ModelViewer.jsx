@@ -1,12 +1,8 @@
-import { Suspense, useRef, useState, useMemo, useEffect, useCallback, Component } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
-import { OrbitControls, useGLTF, Html } from '@react-three/drei';
-import * as THREE from 'three';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   RotateCcw,
   Play,
   Pause,
-  Grid,
   Maximize2,
   Minimize2,
   AlertCircle,
@@ -22,170 +18,46 @@ import {
   ArrowUp,
   ArrowDown,
   X,
+  Video,
+  VideoOff,
+  Frame,
+  Sparkles,
 } from 'lucide-react';
 
-const MIN_SCALE = 0.25;
-const MAX_SCALE = 3.5;
-const POSITION_LIMIT = 3.5;
-const DEFAULT_TRANSFORM = { x: 0, y: 0, z: 0, scale: 1 };
+const MODEL_VIEWER_CDN = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js';
+const MIN_SCALE = 0.35;
+const MAX_SCALE = 2.5;
+const DEFAULT_ORBIT = '12deg 84deg auto';
+
+const WALL_COLORS = [
+  { id: 'gallery-white', name: 'Gallery White', bg: 'linear-gradient(180deg, #F8F7F4 0%, #EDEAE2 82%, #DCD6CA 100%)' },
+  { id: 'warm-plaster', name: 'Warm Plaster', bg: 'linear-gradient(180deg, #EFE9DF 0%, #E2D8C8 82%, #CFC3B0 100%)' },
+  { id: 'sandstone', name: 'Sandstone', bg: 'linear-gradient(180deg, #E5DDD3 0%, #D5C9BA 82%, #C2B4A2 100%)' },
+  { id: 'sage', name: 'Sage Wall', bg: 'linear-gradient(180deg, #DDE3DB 0%, #CBD4C8 82%, #B5C1B1 100%)' },
+  { id: 'charcoal', name: 'Charcoal', bg: 'linear-gradient(180deg, #363D49 0%, #262C36 82%, #1B2028 100%)' },
+];
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-// ─── Lightweight Radial Shadow Texture (zero FBO/blur cost) ─────────
-function useRadialShadowTexture() {
-  return useMemo(() => {
-    const size = 128;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const half = size / 2;
-      const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
-      gradient.addColorStop(0, 'rgba(23, 36, 58, 0.26)');
-      gradient.addColorStop(0.5, 'rgba(23, 36, 58, 0.10)');
-      gradient.addColorStop(1, 'rgba(23, 36, 58, 0)');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, size, size);
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.needsUpdate = true;
-    return texture;
-  }, []);
+function getCameraAxes(orbit) {
+  const theta = orbit?.theta ?? 0;
+  const phi = orbit?.phi ?? Math.PI / 2;
+  return {
+    right: {
+      x: Math.cos(theta),
+      y: 0,
+      z: -Math.sin(theta),
+    },
+    up: {
+      x: -Math.cos(phi) * Math.sin(theta),
+      y: Math.sin(phi),
+      z: -Math.cos(phi) * Math.cos(theta),
+    },
+  };
 }
 
-// ─── Inner Model Component with Auto-centering and Normalization ──────
-function ModelMesh({ url, wireframe, transform, groupRef, shadowRef }) {
-  const gltf = useGLTF(url);
-  const { invalidate } = useThree();
-  const shadowTexture = useRadialShadowTexture();
-
-  // Normalize once per loaded glTF so UI adjustments never re-clone geometry
-  const sceneClone = useMemo(() => {
-    const clone = gltf.scene.clone(true);
-
-    const box = new THREE.Box3().setFromObject(clone);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-
-    const maxDim = Math.max(size.x, size.y, size.z);
-    const scale = maxDim > 0 ? 1.8 / maxDim : 1;
-
-    clone.scale.setScalar(scale);
-    clone.position.set(
-      -center.x * scale,
-      -center.y * scale + (size.y * scale) / 2 - 0.5,
-      -center.z * scale
-    );
-
-    return clone;
-  }, [gltf]);
-
-  useEffect(() => {
-    sceneClone.traverse((child) => {
-      if (child.isMesh) {
-        if (Array.isArray(child.material)) {
-          child.material.forEach((mat) => {
-            mat.wireframe = wireframe;
-          });
-        } else if (child.material) {
-          child.material.wireframe = wireframe;
-        }
-      }
-    });
-    invalidate();
-  }, [sceneClone, wireframe, invalidate]);
-
-  useEffect(() => {
-    return () => {
-      shadowTexture.dispose();
-    };
-  }, [shadowTexture]);
-
-  useEffect(() => {
-    invalidate();
-  }, [transform.x, transform.y, transform.z, transform.scale, invalidate]);
-
-  const shadowScale = 2.4 * transform.scale;
-  const shadowOpacity = clamp(1 - Math.abs(transform.y) * 0.25, 0.2, 1);
-
-  return (
-    <>
-      <group
-        ref={groupRef}
-        position={[transform.x, transform.y, transform.z]}
-        scale={transform.scale}
-      >
-        <primitive object={sceneClone} />
-      </group>
-      <mesh
-        ref={shadowRef}
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[transform.x, -0.505, transform.z]}
-        scale={[shadowScale, shadowScale, 1]}
-      >
-        <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial
-          map={shadowTexture}
-          transparent
-          opacity={shadowOpacity}
-          depthWrite={false}
-        />
-      </mesh>
-    </>
-  );
-}
-
-// ─── Bridge Three.js camera/invalidate to DOM drag handlers ───────────
-function SceneBridge({ sceneApiRef }) {
-  const { camera, size, invalidate } = useThree();
-
-  useEffect(() => {
-    sceneApiRef.current = { camera, size, invalidate };
-  }, [camera, size, invalidate, sceneApiRef]);
-
-  return null;
-}
-
-// ─── Loading Spinner ────────────────────────────────────────────────
-function Loader() {
-  return (
-    <Html center>
-      <div className="flex flex-col items-center justify-center p-6 bg-white/90 backdrop-blur-sm rounded-xl border border-forma-border shadow-forma-md">
-        <Loader2 className="w-8 h-8 text-forma-accent animate-spin mb-3" />
-        <p className="text-sm font-medium text-forma-text">Loading 3D asset...</p>
-        <p className="text-xs text-forma-text-secondary mt-1">Parsing mesh geometry and PBR materials</p>
-      </div>
-    </Html>
-  );
-}
-
-// ─── Error Boundary for 3D Canvas ───────────────────────────────────
-class ThreeErrorBoundary extends Component {
-  constructor(props) {
-    super(props);
-    this.state = { hasError: false, error: null };
-  }
-
-  static getDerivedStateFromError(error) {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error) {
-    console.error('[ModelViewer Error]', error);
-  }
-
-  render() {
-    if (this.state.hasError && this.state.error) {
-      return this.props.fallback(this.state.error);
-    }
-    return this.props.children;
-  }
-}
-
-// ─── Main ModelViewer Component ─────────────────────────────────────
 export function ModelViewer({
   modelUrl,
   productName = 'Product Model',
@@ -193,31 +65,46 @@ export function ModelViewer({
   className = '',
   enableAR = true,
 }) {
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [wireframe, setWireframe] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [interactionMode, setInteractionMode] = useState('camera'); // 'camera' | 'move'
-  const [showAdjustPanel, setShowAdjustPanel] = useState(false);
-  const [transform, setTransform] = useState(DEFAULT_TRANSFORM);
+  const [viewerReady, setViewerReady] = useState(
+    () => typeof customElements !== 'undefined' && Boolean(customElements.get('model-viewer'))
+  );
+  const [viewerScriptError, setViewerScriptError] = useState(null);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [modelLoaded, setModelLoaded] = useState(false);
   const [loadError, setLoadError] = useState(null);
+
+  // Amazon-grade Studio / Wall / Live Wall Camera modes
+  const [viewMode, setViewMode] = useState('studio'); // 'studio' | 'wall' | 'camera'
+  const [wallColorId, setWallColorId] = useState('warm-plaster');
+  const [interactionMode, setInteractionMode] = useState('camera'); // 'camera' | 'move'
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showAdjustPanel, setShowAdjustPanel] = useState(false);
+  const [scaleMultiplier, setScaleMultiplier] = useState(1);
+  const [exposure, setExposure] = useState(1.05);
+  const [arPlacement, setArPlacement] = useState('wall'); // 'wall' | 'floor'
+
+  // Live Wall Camera (getUserMedia) state
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState(null);
+  const [cameraStarting, setCameraStarting] = useState(false);
+
+  // AR handoff modal & WebXR status
   const [showARModal, setShowARModal] = useState(false);
-  const [showBrowserAR, setShowBrowserAR] = useState(false);
-  const [browserARReady, setBrowserARReady] = useState(false);
-  const [browserARError, setBrowserARError] = useState(null);
-  const [browserARProgress, setBrowserARProgress] = useState(0);
-  const [browserARModelLoaded, setBrowserARModelLoaded] = useState(false);
-  const [browserARStatus, setBrowserARStatus] = useState('idle');
+  const [canActivateAR, setCanActivateAR] = useState(false);
+  const [arStatusMessage, setArStatusMessage] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const containerRef = useRef(null);
-  const stageRef = useRef(null);
-  const controlsRef = useRef(null);
-  const browserARViewerRef = useRef(null);
-  const modelGroupRef = useRef(null);
-  const shadowRef = useRef(null);
-  const sceneApiRef = useRef(null);
-  const transformRef = useRef(DEFAULT_TRANSFORM);
-  const dragStateRef = useRef({
+  const viewerRef = useRef(null);
+  const moveOverlayRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
+  const baseTargetRef = useRef({ x: 0, y: 0, z: 0 });
+  const baseFovRef = useRef(36);
+  const scaleRef = useRef(1);
+  const dragRef = useRef({
     active: false,
     pointers: new Map(),
     lastX: 0,
@@ -225,119 +112,301 @@ export function ModelViewer({
     pinchDist: null,
   });
 
+  const resolvedModelUrl = useMemo(() => {
+    if (!modelUrl) return '';
+    if (modelUrl.startsWith('http://') || modelUrl.startsWith('https://') || modelUrl.startsWith('blob:')) {
+      return modelUrl;
+    }
+    if (typeof window !== 'undefined') {
+      return new URL(modelUrl, window.location.origin).href;
+    }
+    return modelUrl;
+  }, [modelUrl]);
+
   useEffect(() => {
-    transformRef.current = transform;
-  }, [transform]);
+    scaleRef.current = scaleMultiplier;
+  }, [scaleMultiplier]);
 
-  // Apply direct 3D object updates at 60fps during drag without React re-renders
-  const applyLiveTransform = useCallback((next) => {
-    transformRef.current = next;
-    if (modelGroupRef.current) {
-      modelGroupRef.current.position.set(next.x, next.y, next.z);
-      modelGroupRef.current.scale.setScalar(next.scale);
-    }
-    if (shadowRef.current) {
-      const shadowScale = 2.4 * next.scale;
-      shadowRef.current.position.set(next.x, -0.505, next.z);
-      shadowRef.current.scale.set(shadowScale, shadowScale, 1);
-      if (shadowRef.current.material) {
-        shadowRef.current.material.opacity = clamp(1 - Math.abs(next.y) * 0.25, 0.2, 1);
-      }
-    }
-    sceneApiRef.current?.invalidate?.();
-  }, []);
-
-  const updateTransform = useCallback((updater) => {
-    setTransform((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      const clamped = {
-        x: clamp(next.x, -POSITION_LIMIT, POSITION_LIMIT),
-        y: clamp(next.y, -POSITION_LIMIT, POSITION_LIMIT),
-        z: clamp(next.z, -POSITION_LIMIT, POSITION_LIMIT),
-        scale: clamp(next.scale, MIN_SCALE, MAX_SCALE),
-      };
-      transformRef.current = clamped;
-      sceneApiRef.current?.invalidate?.();
-      return clamped;
-    });
-  }, []);
-
-  const nudgeInCameraSpace = useCallback((rightSteps, upSteps) => {
-    const api = sceneApiRef.current;
-    const prev = transformRef.current;
-    if (!api?.camera) {
-      updateTransform({
-        ...prev,
-        x: prev.x + rightSteps * 0.2,
-        y: prev.y + upSteps * 0.2,
-      });
+  // Ensure Google <model-viewer> web component is registered
+  useEffect(() => {
+    if (typeof customElements === 'undefined') return;
+    if (customElements.get('model-viewer')) {
+      setViewerReady(true);
       return;
     }
 
-    const camRight = new THREE.Vector3().setFromMatrixColumn(api.camera.matrixWorld, 0).normalize();
-    const camUp = new THREE.Vector3().setFromMatrixColumn(api.camera.matrixWorld, 1).normalize();
-    const stepSize = 0.2;
-
-    updateTransform({
-      ...prev,
-      x: prev.x + camRight.x * rightSteps * stepSize + camUp.x * upSteps * stepSize,
-      y: prev.y + camRight.y * rightSteps * stepSize + camUp.y * upSteps * stepSize,
-      z: prev.z + camRight.z * rightSteps * stepSize + camUp.z * upSteps * stepSize,
-    });
-  }, [updateTransform]);
-
-  const adjustScale = useCallback((delta) => {
-    updateTransform((prev) => ({
-      ...prev,
-      scale: Math.round((prev.scale + delta) * 100) / 100,
-    }));
-  }, [updateTransform]);
-
-  const resetCamera = useCallback(() => {
-    if (controlsRef.current) {
-      controlsRef.current.reset();
+    let script = document.querySelector(`script[src*="model-viewer"]`);
+    if (!script) {
+      script = document.createElement('script');
+      script.type = 'module';
+      script.src = MODEL_VIEWER_CDN;
+      document.head.appendChild(script);
     }
-    sceneApiRef.current?.invalidate?.();
+
+    const onError = () => {
+      setViewerScriptError('Could not load the 3D viewer engine. Check your internet connection and retry.');
+    };
+    script.addEventListener('error', onError, { once: true });
+
+    customElements
+      .whenDefined('model-viewer')
+      .then(() => setViewerReady(true))
+      .catch(() => { });
+
+    return () => {
+      script?.removeEventListener('error', onError);
+    };
   }, []);
 
-  const resetModelTransform = useCallback(() => {
-    applyLiveTransform(DEFAULT_TRANSFORM);
-    setTransform(DEFAULT_TRANSFORM);
-  }, [applyLiveTransform]);
+  // Reset state cleanly when modelUrl changes
+  useEffect(() => {
+    setModelLoaded(false);
+    setLoadProgress(0);
+    setLoadError(null);
+    setScaleMultiplier(1);
+    scaleRef.current = 1;
+  }, [resolvedModelUrl]);
 
-  // Pointer drag + pinch handlers when in 'move' mode
-  const handleStagePointerDown = (e) => {
+  // Attach <model-viewer> lifecycle events
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewerReady || !viewer) return;
+
+    const onProgress = (event) => {
+      const progress = event.detail?.totalProgress;
+      if (Number.isFinite(progress)) {
+        setLoadProgress(clamp(progress, 0, 1));
+      }
+    };
+
+    const onLoad = () => {
+      setModelLoaded(true);
+      setLoadProgress(1);
+      setLoadError(null);
+
+      try {
+        const target = viewer.getCameraTarget();
+        if (target && Number.isFinite(target.x)) {
+          baseTargetRef.current = { x: target.x, y: target.y, z: target.z };
+        }
+        const fov = viewer.getFieldOfView();
+        if (Number.isFinite(fov) && fov > 0) {
+          baseFovRef.current = fov;
+        }
+        setCanActivateAR(Boolean(viewer.canActivateAR));
+      } catch {
+        // Ignore non-fatal inspection errors
+      }
+    };
+
+    const onError = () => {
+      setLoadError('Unable to load or parse this 3D model file. Please verify the GLB asset.');
+    };
+
+    const onARStatus = (event) => {
+      const status = event.detail?.status;
+      if (status === 'failed') {
+        setArStatusMessage('Native AR could not start on this device. Switched to Live Wall Camera.');
+        setViewMode('camera');
+      } else if (status === 'session-started') {
+        setArStatusMessage(null);
+      }
+    };
+
+    viewer.addEventListener('progress', onProgress);
+    viewer.addEventListener('load', onLoad);
+    viewer.addEventListener('error', onError);
+    viewer.addEventListener('ar-status', onARStatus);
+
+    return () => {
+      viewer.removeEventListener('progress', onProgress);
+      viewer.removeEventListener('load', onLoad);
+      viewer.removeEventListener('error', onError);
+      viewer.removeEventListener('ar-status', onARStatus);
+    };
+  }, [viewerReady, resolvedModelUrl]);
+
+  // Stop live camera stream helper
+  const stopCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+    setCameraStarting(false);
+  }, []);
+
+  // Manage live wall camera stream when viewMode === 'camera'
+  useEffect(() => {
+    if (viewMode !== 'camera') {
+      stopCameraStream();
+      return;
+    }
+
+    let cancelled = false;
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Live camera preview is not supported in this browser. Use HTTPS on mobile or desktop.');
+        return;
+      }
+
+      setCameraStarting(true);
+      setCameraError(null);
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => { });
+        }
+        setCameraActive(true);
+      } catch (err) {
+        if (!cancelled) {
+          setCameraError(
+            err?.name === 'NotAllowedError'
+              ? 'Camera permission was denied. Allow camera access in your browser to preview on your wall.'
+              : 'Could not access the camera on this device. Try On Wall preview or scan the QR code on your phone.'
+          );
+        }
+      } finally {
+        if (!cancelled) setCameraStarting(false);
+      }
+    };
+
+    startCamera();
+    return () => {
+      cancelled = true;
+      stopCameraStream();
+    };
+  }, [viewMode, stopCameraStream]);
+
+  // Apply crisp WebGL scaling via field-of-view
+  const applyScale = useCallback((nextScale) => {
+    const clamped = clamp(Math.round(nextScale * 100) / 100, MIN_SCALE, MAX_SCALE);
+    scaleRef.current = clamped;
+    setScaleMultiplier(clamped);
+
+    const viewer = viewerRef.current;
+    if (viewer) {
+      const targetFov = clamp(baseFovRef.current / clamped, 8, 85);
+      viewer.fieldOfView = `${targetFov.toFixed(2)}deg`;
+    }
+  }, []);
+
+  // Shift artwork left/right/up/down in screen space via cameraTarget
+  const shiftModelByPixels = useCallback((dx, dy) => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+
+    try {
+      const orbit = viewer.getCameraOrbit();
+      const target = viewer.getCameraTarget();
+      const fovDeg = viewer.getFieldOfView() || baseFovRef.current;
+      const height = Math.max(1, viewer.clientHeight);
+      const worldHeight = 2 * orbit.radius * Math.tan((fovDeg * Math.PI) / 360);
+      const unitsPerPx = worldHeight / height;
+      const { right, up } = getCameraAxes(orbit);
+
+      const base = baseTargetRef.current;
+      const maxOffset = Math.max(1.5, orbit.radius * 1.4);
+
+      const nextX = clamp(
+        target.x - (right.x * dx - up.x * dy) * unitsPerPx,
+        base.x - maxOffset,
+        base.x + maxOffset
+      );
+      const nextY = clamp(
+        target.y - (right.y * dx - up.y * dy) * unitsPerPx,
+        base.y - maxOffset,
+        base.y + maxOffset
+      );
+      const nextZ = clamp(
+        target.z - (right.z * dx - up.z * dy) * unitsPerPx,
+        base.z - maxOffset,
+        base.z + maxOffset
+      );
+
+      viewer.cameraTarget = `${nextX.toFixed(4)}m ${nextY.toFixed(4)}m ${nextZ.toFixed(4)}m`;
+    } catch {
+      // Ignore if model is still initializing
+    }
+  }, []);
+
+  const nudgeModel = useCallback((dirX, dirY) => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    const stepPx = Math.max(28, Math.round(viewer.clientHeight * 0.06));
+    viewer.interpolationDecay = 70;
+    shiftModelByPixels(dirX * stepPx, -dirY * stepPx);
+  }, [shiftModelByPixels]);
+
+  const resetPositionAndSize = useCallback(() => {
+    const viewer = viewerRef.current;
+    if (viewer) {
+      viewer.interpolationDecay = 80;
+      const base = baseTargetRef.current;
+      viewer.cameraTarget = `${base.x}m ${base.y}m ${base.z}m`;
+      viewer.fieldOfView = `${baseFovRef.current}deg`;
+    }
+    scaleRef.current = 1;
+    setScaleMultiplier(1);
+  }, []);
+
+  const resetCameraAngle = useCallback(() => {
+    const viewer = viewerRef.current;
+    if (viewer) {
+      viewer.interpolationDecay = 80;
+      viewer.cameraOrbit = DEFAULT_ORBIT;
+    }
+  }, []);
+
+  // Pointer drag & two-finger pinch when in 'move' mode
+  const handleMovePointerDown = (e) => {
     if (interactionMode !== 'move') return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    const state = dragStateRef.current;
+    const state = dragRef.current;
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     state.active = true;
     state.lastX = e.clientX;
     state.lastY = e.clientY;
+
+    if (viewerRef.current) {
+      viewerRef.current.interpolationDecay = 0;
+    }
     if (state.pointers.size === 2) {
       const pts = Array.from(state.pointers.values());
       state.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     }
   };
 
-  const handleStagePointerMove = (e) => {
+  const handleMovePointerMove = (e) => {
     if (interactionMode !== 'move') return;
-    const state = dragStateRef.current;
+    const state = dragRef.current;
     if (!state.active || !state.pointers.has(e.pointerId)) return;
 
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Two-finger pinch expands/shrinks the 3D model
     if (state.pointers.size === 2) {
       const pts = Array.from(state.pointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (state.pinchDist && state.pinchDist > 0) {
-        const ratio = dist / state.pinchDist;
-        const curr = transformRef.current;
-        applyLiveTransform({
-          ...curr,
-          scale: clamp(curr.scale * ratio, MIN_SCALE, MAX_SCALE),
-        });
+        applyScale(scaleRef.current * (dist / state.pinchDist));
       }
       state.pinchDist = dist;
       return;
@@ -347,43 +416,11 @@ export function ModelViewer({
     const dy = e.clientY - state.lastY;
     state.lastX = e.clientX;
     state.lastY = e.clientY;
-
-    const api = sceneApiRef.current;
-    const curr = transformRef.current;
-
-    if (!api?.camera || !api?.size?.height) {
-      applyLiveTransform({
-        ...curr,
-        x: clamp(curr.x + dx * 0.008, -POSITION_LIMIT, POSITION_LIMIT),
-        y: clamp(curr.y - dy * 0.008, -POSITION_LIMIT, POSITION_LIMIT),
-      });
-      return;
-    }
-
-    const cam = api.camera;
-    const modelPos = new THREE.Vector3(curr.x, curr.y, curr.z);
-    const distToCamera = Math.max(0.5, cam.position.distanceTo(modelPos));
-    const fovRad = THREE.MathUtils.degToRad(cam.fov || 45);
-    const worldHeight = 2 * distToCamera * Math.tan(fovRad / 2);
-    const unitsPerPx = worldHeight / api.size.height;
-
-    const camRight = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
-    const camUp = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).normalize();
-
-    const nextX = curr.x + (camRight.x * dx - camUp.x * dy) * unitsPerPx;
-    const nextY = curr.y + (camRight.y * dx - camUp.y * dy) * unitsPerPx;
-    const nextZ = curr.z + (camRight.z * dx - camUp.z * dy) * unitsPerPx;
-
-    applyLiveTransform({
-      ...curr,
-      x: clamp(nextX, -POSITION_LIMIT, POSITION_LIMIT),
-      y: clamp(nextY, -POSITION_LIMIT, POSITION_LIMIT),
-      z: clamp(nextZ, -POSITION_LIMIT, POSITION_LIMIT),
-    });
+    shiftModelByPixels(dx, dy);
   };
 
-  const handleStagePointerUp = (e) => {
-    const state = dragStateRef.current;
+  const handleMovePointerUp = (e) => {
+    const state = dragRef.current;
     if (!state.pointers.has(e.pointerId)) return;
     state.pointers.delete(e.pointerId);
     if (state.pointers.size < 2) state.pinchDist = null;
@@ -394,130 +431,72 @@ export function ModelViewer({
     }
     if (state.pointers.size === 0) {
       state.active = false;
-      setTransform({ ...transformRef.current });
+      if (viewerRef.current) {
+        viewerRef.current.interpolationDecay = 80;
+      }
     }
   };
 
+  // Non-passive wheel zoom/resize in Move mode
   useEffect(() => {
-    const el = stageRef.current;
+    const el = moveOverlayRef.current;
     if (!el || interactionMode !== 'move') return;
 
     const onWheel = (e) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.07 : 0.93;
-      const curr = transformRef.current;
-      const next = {
-        ...curr,
-        scale: clamp(Math.round(curr.scale * factor * 100) / 100, MIN_SCALE, MAX_SCALE),
-      };
-      applyLiveTransform(next);
-      setTransform(next);
+      applyScale(scaleRef.current * factor);
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [interactionMode, applyLiveTransform]);
-
-  useEffect(() => {
-    if (!showBrowserAR || !browserARReady || !browserARViewerRef.current) return;
-    const viewer = browserARViewerRef.current;
-    const onProgress = (event) => {
-      const progress = event.detail?.totalProgress;
-      if (Number.isFinite(progress)) setBrowserARProgress(Math.max(0, Math.min(1, progress)));
-    };
-    const onLoad = () => setBrowserARModelLoaded(true);
-    const onError = () => setBrowserARError('The model could not be prepared for AR. Close this window and try again.');
-    const onARStatus = (event) => {
-      const status = event.detail?.status;
-      if (status === 'session-started') setBrowserARStatus('started');
-      else if (status === 'failed') setBrowserARStatus('failed');
-    };
-    viewer.addEventListener('progress', onProgress);
-    viewer.addEventListener('load', onLoad);
-    viewer.addEventListener('error', onError);
-    viewer.addEventListener('ar-status', onARStatus);
-    return () => {
-      viewer.removeEventListener('progress', onProgress);
-      viewer.removeEventListener('load', onLoad);
-      viewer.removeEventListener('error', onError);
-      viewer.removeEventListener('ar-status', onARStatus);
-    };
-  }, [showBrowserAR, browserARReady]);
-
-  useEffect(() => {
-    if (showBrowserAR) useGLTF.clear(modelUrl);
-  }, [showBrowserAR, modelUrl]);
-
-  useEffect(() => {
-    if (typeof customElements === 'undefined') return;
-    if (customElements.get('model-viewer')) {
-      setBrowserARReady(true);
-      return;
-    }
-
-    const scriptId = 'qibo-model-viewer-library';
-    let script = document.getElementById(scriptId);
-    if (!script) {
-      script = document.createElement('script');
-      script.id = scriptId;
-      script.type = 'module';
-      script.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js';
-      document.head.appendChild(script);
-    }
-    script.addEventListener('load', () => setBrowserARReady(true), { once: true });
-    script.addEventListener('error', () => setBrowserARError('Could not load the browser AR viewer. Check your internet connection and try again.'), { once: true });
-    customElements.whenDefined('model-viewer').then(() => setBrowserARReady(true)).catch(() => {});
-  }, []);
+  }, [interactionMode, applyScale]);
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => { });
     } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => { });
     }
   };
 
-  // Auto-launch AR camera if ?ar=true is present in URL
+  // Open Wall Camera or AR Wall Placement
+  const handleViewInRoom = useCallback(async () => {
+    const viewer = viewerRef.current;
+    const userAgent = (navigator.userAgent || '').toLowerCase();
+    const isMobile = /android|iphone|ipad|ipod/.test(userAgent);
+
+    if (viewer && viewer.canActivateAR && isMobile) {
+      try {
+        await viewer.activateAR();
+        return;
+      } catch {
+        // Fall through to Live Wall Camera if WebXR requires user tap or fails
+      }
+    }
+
+    if (isMobile) {
+      setViewMode('camera');
+      setInteractionMode('move');
+    } else {
+      setShowARModal(true);
+    }
+  }, []);
+
+  // Auto-open prompt if ?ar=true is present in URL
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !resolvedModelUrl) return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('ar') === 'true' && modelUrl) {
+    if (params.get('ar') === 'true') {
       const userAgent = (navigator.userAgent || '').toLowerCase();
-      if (userAgent.includes('android')) {
-        const timer = setTimeout(() => {
-          handleViewInRoom();
-        }, 600);
-        return () => clearTimeout(timer);
+      if (/android|iphone|ipad|ipod/.test(userAgent)) {
+        setShowARModal(true);
       } else {
         setShowARModal(true);
       }
     }
-  }, [modelUrl]);
-
-  // ─── Real AR Room Placement Handoff ──────────────────────────────
-  const handleViewInRoom = () => {
-    const userAgent = (navigator.userAgent || '').toLowerCase();
-    const isAndroid = userAgent.includes('android');
-    const isIOS = /iphone|ipad|ipod/.test(userAgent);
-
-    const absoluteGlbUrl = modelUrl.startsWith('http')
-      ? modelUrl
-      : new URL(modelUrl, window.location.origin).href;
-
-    if (isAndroid) {
-      // Keep AR inside Chrome WebXR instead of launching the Google app. This
-      // avoids Scene Viewer app crashes and uses the browser's camera session.
-      if (absoluteGlbUrl.startsWith('https://')) setShowBrowserAR(true);
-      else setShowARModal(true);
-    } else if (isIOS) {
-      // iOS Safari requires USDZ for native Quick Look AR. Show clear guidance modal.
-      setShowARModal(true);
-    } else {
-      // Desktop: Show QR Code & mobile handoff modal
-      setShowARModal(true);
-    }
-  };
+  }, [resolvedModelUrl]);
 
   const copyPageLink = () => {
     navigator.clipboard?.writeText(window.location.href);
@@ -525,7 +504,19 @@ export function ModelViewer({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  if (loadError) {
+  const activeWall = WALL_COLORS.find((w) => w.id === wallColorId) || WALL_COLORS[1];
+
+  const stageStyle = useMemo(() => {
+    if (viewMode === 'camera') {
+      return { background: '#0F172A' };
+    }
+    if (viewMode === 'wall') {
+      return { background: activeWall.bg };
+    }
+    return { background: 'linear-gradient(180deg, #F8FAFC 0%, #EEF2F7 100%)' };
+  }, [viewMode, activeWall]);
+
+  if (loadError || viewerScriptError) {
     return (
       <div className={`relative flex flex-col items-center justify-center p-8 bg-forma-muted rounded-xl border border-forma-border min-h-[420px] ${className}`}>
         <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center text-forma-error mb-4">
@@ -533,17 +524,22 @@ export function ModelViewer({
         </div>
         <h3 className="text-base font-semibold text-forma-text mb-1">Failed to Render 3D Model</h3>
         <p className="text-xs text-forma-text-secondary text-center max-w-md mb-5">
-          {loadError}
+          {loadError || viewerScriptError}
         </p>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setLoadError(null)}
+            type="button"
+            onClick={() => {
+              setLoadError(null);
+              setViewerScriptError(null);
+            }}
             className="px-4 py-2 text-xs font-medium text-forma-accent bg-forma-accent/10 hover:bg-forma-accent/20 rounded-lg transition-colors"
           >
             Try Again
           </button>
           {onDownload && (
             <button
+              type="button"
               onClick={onDownload}
               className="px-4 py-2 text-xs font-medium text-white bg-forma-accent hover:bg-forma-accent-hover rounded-lg transition-colors flex items-center gap-1.5"
             >
@@ -560,114 +556,231 @@ export function ModelViewer({
     <div
       ref={containerRef}
       aria-label={`3D viewer for ${productName}`}
-      className={`relative w-full min-h-[350px] sm:min-h-[440px] rounded-2xl overflow-hidden bg-gradient-to-b from-[#F7F9FC] to-[#EEF2F7] border border-forma-border card-shadow select-none ${className}`}
+      style={stageStyle}
+      className={`relative w-full min-h-[380px] sm:min-h-[460px] rounded-2xl overflow-hidden border border-forma-border card-shadow select-none transition-colors duration-300 ${className}`}
     >
-      {/* Release the studio WebGL context before opening the camera viewer. */}
-      {!showBrowserAR && (
-        <ThreeErrorBoundary
-          fallback={(err) => (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 bg-forma-muted text-center">
-              <AlertCircle className="w-8 h-8 text-forma-error mb-2" />
-              <p className="text-sm font-semibold text-forma-text">3D Rendering Error</p>
-              <p className="text-xs text-forma-text-secondary max-w-sm mt-1">{err.message}</p>
-              {onDownload && (
-                <button
-                  onClick={onDownload}
-                  className="mt-4 px-3.5 py-1.5 text-xs font-medium bg-forma-accent text-white rounded-lg flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download Raw GLB
-                </button>
-              )}
-            </div>
-          )}
-        >
-          <div
-            ref={stageRef}
-            className={`w-full h-full ${
-              interactionMode === 'move'
-                ? 'cursor-move touch-none'
-                : 'cursor-grab active:cursor-grabbing'
-            }`}
-            onPointerDown={handleStagePointerDown}
-            onPointerMove={handleStagePointerMove}
-            onPointerUp={handleStagePointerUp}
-            onPointerCancel={handleStagePointerUp}
-          >
-            <Canvas
-              frameloop={autoRotate ? 'always' : 'demand'}
-              dpr={[1, 1.5]}
-              camera={{ position: [0, 1.2, 2.8], fov: 45 }}
-              className="w-full h-full"
-              gl={{
-                antialias: true,
-                alpha: true,
-                powerPreference: 'high-performance',
-                toneMapping: THREE.ACESFilmicToneMapping,
-              }}
-            >
-              <SceneBridge sceneApiRef={sceneApiRef} />
-
-              {/* Neutral studio lighting */}
-              <ambientLight intensity={0.95} />
-              <directionalLight position={[5, 8, 6]} intensity={1.15} />
-              <directionalLight position={[-6, 4, -4]} intensity={0.6} />
-              <directionalLight position={[0, -4, 2]} intensity={0.25} />
-
-              <Suspense fallback={<Loader />}>
-                <ModelMesh
-                  url={modelUrl}
-                  wireframe={wireframe}
-                  transform={transform}
-                  groupRef={modelGroupRef}
-                  shadowRef={shadowRef}
-                />
-              </Suspense>
-
-              <OrbitControls
-                ref={controlsRef}
-                makeDefault
-                enabled={interactionMode === 'camera'}
-                autoRotate={autoRotate}
-                autoRotateSpeed={1.2}
-                enableDamping
-                dampingFactor={0.08}
-                enablePan
-                screenSpacePanning
-                rotateSpeed={0.75}
-                panSpeed={0.85}
-                zoomSpeed={0.9}
-                minDistance={0.35}
-                maxDistance={14}
-                maxPolarAngle={Math.PI}
-              />
-            </Canvas>
-          </div>
-        </ThreeErrorBoundary>
+      {/* Live Room Camera Feed (when Preview on Wall Camera is active) */}
+      {viewMode === 'camera' && (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="absolute inset-0 w-full h-full object-cover z-0"
+        />
       )}
 
-      {/* Subtle Interaction Hint */}
-      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-10">
-        <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[85%]">
-          {interactionMode === 'move'
-            ? 'Move Mode • Drag to move left/right/up/down • Scroll or pinch to resize'
-            : 'Camera Mode • Drag to rotate • Right-drag/2-finger to pan • Scroll to zoom'}
-        </span>
+      {/* Subtle architectural wall lighting & baseboard cue in On Wall mode */}
+      {viewMode === 'wall' && (
+        <div className="absolute inset-0 pointer-events-none z-0">
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 24%, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 62%)',
+            }}
+          />
+          <div className="absolute inset-x-0 bottom-0 h-8 bg-black/10 border-t border-white/25" />
+        </div>
+      )}
+
+      {/* Primary Amazon-style Google <model-viewer> Engine */}
+      {viewerReady ? (
+        <model-viewer
+          ref={viewerRef}
+          src={resolvedModelUrl}
+          alt={productName}
+          camera-controls
+          enable-pan
+          interaction-prompt="none"
+          camera-orbit={DEFAULT_ORBIT}
+          min-field-of-view="8deg"
+          max-field-of-view="85deg"
+          interpolation-decay="80"
+          environment-image="neutral"
+          tone-mapping="commerce"
+          exposure={String(exposure)}
+          shadow-intensity={viewMode === 'camera' ? '0' : viewMode === 'wall' ? '0.45' : '0.7'}
+          shadow-softness="0.9"
+          auto-rotate={autoRotate ? '' : undefined}
+          auto-rotate-delay="0"
+          rotation-per-second="18deg"
+          touch-action={interactionMode === 'move' ? 'none' : 'pan-y'}
+          ar
+          ar-modes="webxr quick-look"
+          ar-placement={arPlacement}
+          ar-scale="auto"
+          loading="eager"
+          reveal="auto"
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            width: '100%',
+            height: '100%',
+            minHeight: 'inherit',
+            backgroundColor: 'transparent',
+            '--poster-color': 'transparent',
+          }}
+        >
+          <span slot="ar-button" className="hidden" />
+        </model-viewer>
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
+          <Loader2 className="w-8 h-8 text-forma-accent animate-spin mb-2" />
+          <p className="text-xs font-medium text-forma-text-secondary">Initializing 3D viewer...</p>
+        </div>
+      )}
+
+      {/* Transparent Drag/Pinch Capture Layer when Move Artwork Mode is active */}
+      {interactionMode === 'move' && (
+        <div
+          ref={moveOverlayRef}
+          onPointerDown={handleMovePointerDown}
+          onPointerMove={handleMovePointerMove}
+          onPointerUp={handleMovePointerUp}
+          onPointerCancel={handleMovePointerUp}
+          className="absolute inset-0 z-[5] cursor-move touch-none"
+          aria-label="Drag to move 3D artwork, pinch or scroll to resize"
+        />
+      )}
+
+      {/* Loading Progress Overlay */}
+      {viewerReady && !modelLoaded && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+          <div className="flex flex-col items-center justify-center px-6 py-4 bg-white/92 backdrop-blur-md rounded-2xl border border-forma-border shadow-forma-md max-w-xs w-[85%]">
+            <Loader2 className="w-7 h-7 text-forma-accent animate-spin mb-2" />
+            <p className="text-xs font-semibold text-forma-text">
+              Loading 3D product… {Math.round(loadProgress * 100)}%
+            </p>
+            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden mt-2">
+              <div
+                className="h-full bg-forma-accent transition-all duration-150"
+                style={{ width: `${Math.round(loadProgress * 100)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Camera Starting / Error Banner in Live Wall Camera mode */}
+      {viewMode === 'camera' && (cameraStarting || cameraError || arStatusMessage) && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-sm w-[calc(100%-2rem)]">
+          <div className="rounded-xl bg-white/95 backdrop-blur-md border border-forma-border shadow-forma-md px-3.5 py-2.5 text-center space-y-1.5">
+            {cameraStarting && (
+              <p className="text-xs font-semibold text-forma-text flex items-center justify-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-forma-accent" />
+                <span>Starting rear camera for live wall preview…</span>
+              </p>
+            )}
+            {(cameraError || arStatusMessage) && (
+              <>
+                <p className="text-[11px] font-medium text-forma-error">
+                  {cameraError || arStatusMessage}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArStatusMessage(null);
+                    setCameraError(null);
+                    setViewMode('wall');
+                  }}
+                  className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-forma-muted hover:bg-slate-200 text-forma-text"
+                >
+                  Switch to Gallery Wall Mode
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Top Bar: Environment Switcher (Studio | On Wall | Live Camera) + Wall Swatches */}
+      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="inline-flex items-center p-1 rounded-xl bg-white/92 backdrop-blur-md border border-forma-border shadow-forma-sm pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode('studio')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${viewMode === 'studio'
+                ? 'bg-forma-text text-white'
+                : 'text-forma-text-secondary hover:text-forma-text'
+              }`}
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>3D Studio</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('wall')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${viewMode === 'wall'
+                ? 'bg-forma-text text-white'
+                : 'text-forma-text-secondary hover:text-forma-text'
+              }`}
+          >
+            <Frame className="w-3 h-3" />
+            <span>On Wall</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (viewMode === 'camera') {
+                setViewMode('wall');
+              } else {
+                setViewMode('camera');
+                setInteractionMode('move');
+              }
+            }}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${viewMode === 'camera'
+                ? 'bg-blue-600 text-white'
+                : 'text-forma-text-secondary hover:text-forma-text'
+              }`}
+          >
+            {viewMode === 'camera' ? <VideoOff className="w-3 h-3" /> : <Video className="w-3 h-3" />}
+            <span>{viewMode === 'camera' ? 'Stop Camera' : 'Wall Camera'}</span>
+          </button>
+        </div>
+
+        {/* Wall Color Swatches when On Wall is selected */}
+        {viewMode === 'wall' && (
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/92 backdrop-blur-md border border-forma-border shadow-forma-sm pointer-events-auto">
+            <span className="text-[10px] font-semibold text-forma-text-secondary hidden sm:inline">Wall:</span>
+            {WALL_COLORS.map((wall) => (
+              <button
+                key={wall.id}
+                type="button"
+                title={wall.name}
+                onClick={() => setWallColorId(wall.id)}
+                style={{ background: wall.bg }}
+                className={`w-4 h-4 rounded-full border transition-transform ${wallColorId === wall.id
+                    ? 'border-forma-accent scale-125 ring-2 ring-forma-accent/30'
+                    : 'border-slate-300 hover:scale-110'
+                  }`}
+              />
+            ))}
+          </div>
+        )}
+
+        {viewMode === 'camera' && cameraActive && (
+          <span className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-black/60 text-white backdrop-blur-sm">
+            {interactionMode === 'move'
+              ? 'Drag artwork to position • Pinch to resize'
+              : 'Drag to rotate 3D angle • Pinch to zoom'}
+          </span>
+        )}
       </div>
 
-      {/* Collapsible Size & Position Adjustment Panel */}
+      {/* Collapsible Size, Position & Lighting Adjustment Panel */}
       {showAdjustPanel && (
-        <div className="absolute top-12 right-3 z-20 w-64 max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/95 backdrop-blur-md border border-forma-border shadow-forma-lg p-3.5 space-y-3 text-xs select-auto">
+        <div className="absolute top-14 right-3 z-30 w-64 max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/95 backdrop-blur-md border border-forma-border shadow-forma-lg p-3.5 space-y-3 text-xs select-auto">
           <div className="flex items-center justify-between border-b border-forma-border pb-2">
             <span className="font-bold text-forma-text flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-forma-accent" />
-              <span>Adjust 3D Model</span>
+              <span>Adjust 3D Artwork</span>
             </span>
             <button
               type="button"
               onClick={() => setShowAdjustPanel(false)}
               className="p-1 rounded-lg text-forma-text-secondary hover:text-forma-text hover:bg-forma-muted"
-              title="Close adjustment panel"
+              title="Close panel"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -676,16 +789,16 @@ export function ModelViewer({
           {/* Expand / Shrink */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-forma-text">Size</span>
+              <span className="font-semibold text-forma-text">Size (Expand / Shrink)</span>
               <span className="font-mono text-[11px] text-forma-text-secondary">
-                {transform.scale.toFixed(2)}x
+                {scaleMultiplier.toFixed(2)}x
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => adjustScale(-0.15)}
-                title="Shrink model"
+                onClick={() => applyScale(scaleRef.current - 0.15)}
+                title="Shrink artwork"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted text-forma-text"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -695,17 +808,15 @@ export function ModelViewer({
                 min={MIN_SCALE}
                 max={MAX_SCALE}
                 step={0.05}
-                value={transform.scale}
-                onChange={(e) =>
-                  updateTransform((prev) => ({ ...prev, scale: parseFloat(e.target.value) }))
-                }
-                aria-label="Model scale"
+                value={scaleMultiplier}
+                onChange={(e) => applyScale(parseFloat(e.target.value))}
+                aria-label="Artwork scale"
                 className="flex-1 accent-forma-accent cursor-pointer"
               />
               <button
                 type="button"
-                onClick={() => adjustScale(0.15)}
-                title="Expand model"
+                onClick={() => applyScale(scaleRef.current + 0.15)}
+                title="Expand artwork"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted text-forma-text"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -713,14 +824,14 @@ export function ModelViewer({
             </div>
           </div>
 
-          {/* Quick Directional Move (Left / Right / Up / Down) */}
+          {/* Directional Move (Left / Right / Up / Down) */}
           <div className="space-y-1.5">
-            <span className="font-semibold text-forma-text block">Move Position</span>
+            <span className="font-semibold text-forma-text block">Move Left / Right / Up / Down</span>
             <div className="grid grid-cols-3 gap-1 w-28 mx-auto">
               <div />
               <button
                 type="button"
-                onClick={() => nudgeInCameraSpace(0, 1)}
+                onClick={() => nudgeModel(0, 1)}
                 title="Move Up"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
               >
@@ -729,7 +840,7 @@ export function ModelViewer({
               <div />
               <button
                 type="button"
-                onClick={() => nudgeInCameraSpace(-1, 0)}
+                onClick={() => nudgeModel(-1, 0)}
                 title="Move Left"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
               >
@@ -737,15 +848,15 @@ export function ModelViewer({
               </button>
               <button
                 type="button"
-                onClick={resetModelTransform}
-                title="Center Model"
+                onClick={resetPositionAndSize}
+                title="Center & Reset Size"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted text-[10px] font-bold text-forma-accent"
               >
                 0
               </button>
               <button
                 type="button"
-                onClick={() => nudgeInCameraSpace(1, 0)}
+                onClick={() => nudgeModel(1, 0)}
                 title="Move Right"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
               >
@@ -754,7 +865,7 @@ export function ModelViewer({
               <div />
               <button
                 type="button"
-                onClick={() => nudgeInCameraSpace(0, -1)}
+                onClick={() => nudgeModel(0, -1)}
                 title="Move Down"
                 className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
               >
@@ -764,49 +875,58 @@ export function ModelViewer({
             </div>
           </div>
 
-          {/* Fine Sliders */}
-          <div className="space-y-2 pt-1 border-t border-forma-border">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-forma-text-secondary w-14">Left / Right</span>
-              <input
-                type="range"
-                min={-POSITION_LIMIT}
-                max={POSITION_LIMIT}
-                step={0.05}
-                value={transform.x}
-                onChange={(e) =>
-                  updateTransform((prev) => ({ ...prev, x: parseFloat(e.target.value) }))
-                }
-                className="flex-1 accent-forma-accent cursor-pointer"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-forma-text-secondary w-14">Up / Down</span>
-              <input
-                type="range"
-                min={-POSITION_LIMIT}
-                max={POSITION_LIMIT}
-                step={0.05}
-                value={transform.y}
-                onChange={(e) =>
-                  updateTransform((prev) => ({ ...prev, y: parseFloat(e.target.value) }))
-                }
-                className="flex-1 accent-forma-accent cursor-pointer"
-              />
-            </label>
+          {/* Lighting Exposure */}
+          <div className="space-y-1 pt-1 border-t border-forma-border">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-forma-text">Lighting Brightness</span>
+              <span className="font-mono text-[11px] text-forma-text-secondary">{exposure.toFixed(2)}</span>
+            </div>
+            <input
+              type="range"
+              min={0.6}
+              max={1.6}
+              step={0.05}
+              value={exposure}
+              onChange={(e) => setExposure(parseFloat(e.target.value))}
+              aria-label="Lighting brightness"
+              className="w-full accent-forma-accent cursor-pointer"
+            />
+          </div>
+
+          {/* AR Surface Target (Wall vs Floor) */}
+          <div className="flex items-center justify-between pt-1 border-t border-forma-border">
+            <span className="text-[11px] font-semibold text-forma-text">AR Surface</span>
+            <div className="inline-flex rounded-lg border border-forma-border p-0.5 bg-forma-muted">
+              <button
+                type="button"
+                onClick={() => setArPlacement('wall')}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${arPlacement === 'wall' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
+                  }`}
+              >
+                Wall
+              </button>
+              <button
+                type="button"
+                onClick={() => setArPlacement('floor')}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${arPlacement === 'floor' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
+                  }`}
+              >
+                Floor
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 pt-1">
             <button
               type="button"
-              onClick={resetModelTransform}
+              onClick={resetPositionAndSize}
               className="flex-1 py-1.5 px-2 rounded-lg border border-forma-border hover:bg-forma-muted text-[11px] font-semibold text-forma-text"
             >
-              Reset Model
+              Reset Position
             </button>
             <button
               type="button"
-              onClick={resetCamera}
+              onClick={resetCameraAngle}
               className="flex-1 py-1.5 px-2 rounded-lg border border-forma-border hover:bg-forma-muted text-[11px] font-semibold text-forma-text"
             >
               Reset Camera
@@ -816,54 +936,54 @@ export function ModelViewer({
       )}
 
       {/* Unified Floating Toolbar Controls */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center pointer-events-none max-w-[calc(100%-1.5rem)]">
+      <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center pointer-events-none max-w-[calc(100%-1.5rem)]">
         <div className="flex items-center gap-1 sm:gap-1.5 p-1.5 bg-white/95 backdrop-blur-md rounded-2xl border border-forma-border shadow-forma-md pointer-events-auto overflow-x-auto max-w-full">
           {enableAR && (
             <>
               <button
+                type="button"
                 onClick={handleViewInRoom}
                 title="View in Your Room (AR Camera)"
                 className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition-all flex items-center gap-1.5 shadow-md shrink-0"
               >
                 <Camera className="w-3.5 h-3.5 text-white" />
-                <span>View in Room</span>
+                <span>View on Wall</span>
               </button>
               <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
             </>
           )}
 
-          {/* Move Model vs Camera Orbit toggle */}
+          {/* Move Artwork vs Orbit Camera Mode Toggle */}
           <button
             type="button"
             onClick={() => setInteractionMode((m) => (m === 'camera' ? 'move' : 'camera'))}
             title={
               interactionMode === 'move'
-                ? 'Switch to Camera Orbit Mode'
-                : 'Move 3D Model (Drag Left/Right/Up/Down)'
+                ? 'Switch to 3D Camera Orbit'
+                : 'Drag to Move Artwork Left/Right/Up/Down'
             }
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 ${
-              interactionMode === 'move'
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 ${interactionMode === 'move'
                 ? 'text-white bg-forma-accent shadow-sm'
                 : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-            }`}
+              }`}
           >
             <Move className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{interactionMode === 'move' ? 'Moving Logo' : 'Move Logo'}</span>
+            <span className="hidden sm:inline">{interactionMode === 'move' ? 'Moving Art' : 'Move Art'}</span>
           </button>
 
           {/* Quick Shrink / Expand */}
           <button
             type="button"
-            onClick={() => adjustScale(-0.15)}
-            title="Shrink 3D Model"
+            onClick={() => applyScale(scaleRef.current - 0.15)}
+            title="Shrink Artwork"
             className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => adjustScale(0.15)}
-            title="Expand 3D Model"
+            onClick={() => applyScale(scaleRef.current + 0.15)}
+            title="Expand Artwork"
             className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
           >
             <ZoomIn className="w-4 h-4" />
@@ -873,12 +993,11 @@ export function ModelViewer({
           <button
             type="button"
             onClick={() => setShowAdjustPanel((v) => !v)}
-            title="Fine-tune Position & Size"
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
-              showAdjustPanel
+            title="Adjust Size, Position & Wall Lighting"
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${showAdjustPanel
                 ? 'text-forma-accent bg-forma-accent/10'
                 : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-            }`}
+              }`}
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
@@ -886,34 +1005,27 @@ export function ModelViewer({
           <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
 
           <button
+            type="button"
             onClick={() => {
-              resetCamera();
-              resetModelTransform();
+              resetCameraAngle();
+              resetPositionAndSize();
             }}
-            title="Reset Camera & Model Position"
+            title="Reset Camera & Position"
             className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setAutoRotate(!autoRotate)}
+            type="button"
+            onClick={() => setAutoRotate((v) => !v)}
             title={autoRotate ? 'Pause Rotation' : 'Auto Rotate'}
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
-              autoRotate ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-            }`}
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${autoRotate ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
+              }`}
           >
             {autoRotate ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           </button>
           <button
-            onClick={() => setWireframe(!wireframe)}
-            title="Toggle Wireframe Inspection"
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
-              wireframe ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-            }`}
-          >
-            <Grid className="w-4 h-4" />
-          </button>
-          <button
+            type="button"
             onClick={toggleFullscreen}
             title="Toggle Fullscreen"
             className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
@@ -925,6 +1037,7 @@ export function ModelViewer({
             <>
               <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
               <button
+                type="button"
                 onClick={onDownload}
                 title="Download 3D Model"
                 className="px-2.5 py-1.5 text-xs font-semibold text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors flex items-center gap-1.5 shrink-0"
@@ -937,24 +1050,58 @@ export function ModelViewer({
         </div>
       </div>
 
-      {/* AR Placement Handoff Modal (for Desktop or iOS guidance) */}
+      {/* Room & Wall AR Handoff Modal */}
       {showARModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forma-navy/50 backdrop-blur-sm select-auto">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-forma-lg border border-forma-border space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-forma-accent/10 text-forma-accent mx-auto flex items-center justify-center">
-              <Maximize2 className="w-6 h-6" />
+              <Frame className="w-6 h-6" />
             </div>
 
             <div className="space-y-1">
               <h3 className="text-base font-bold text-forma-text">
-                View in Your Room (AR)
+                Preview on Your Wall
               </h3>
               <p className="text-xs text-forma-text-secondary leading-relaxed">
-                Place <span className="font-semibold text-forma-text">{productName}</span> in your actual environment using your smartphone's camera and floor tracking.
+                See <span className="font-semibold text-forma-text">{productName}</span> on your actual wall—use the live camera right here or scan on your phone.
               </p>
             </div>
 
-            {/* QR Code Container (for Desktop users) */}
+            {/* Direct Live Wall Camera Button (works on mobile & laptops with webcam) */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowARModal(false);
+                  setViewMode('camera');
+                  setInteractionMode('move');
+                }}
+                className="w-full py-2.5 px-3 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-forma flex items-center justify-center gap-2"
+              >
+                <Video className="w-4 h-4" />
+                <span>Open Live Wall Camera</span>
+              </button>
+
+              {canActivateAR && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setShowARModal(false);
+                    try {
+                      await viewerRef.current?.activateAR();
+                    } catch {
+                      setViewMode('camera');
+                    }
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-forma-navy text-white hover:bg-forma-navy/90 transition-colors shadow-forma flex items-center justify-center gap-2"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>Launch AR Wall Tracking (WebXR)</span>
+                </button>
+              )}
+            </div>
+
+            {/* QR Code Container for mobile handoff */}
             <div className="p-3 bg-forma-muted rounded-xl border border-forma-border inline-block mx-auto">
               <img
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
@@ -964,98 +1111,32 @@ export function ModelViewer({
                     return u.href;
                   })()
                 )}`}
-                alt="Scan QR code for mobile AR"
-                className="w-44 h-44 rounded-lg mx-auto"
+                alt="Scan QR code for mobile wall preview"
+                className="w-40 h-40 rounded-lg mx-auto"
                 loading="lazy"
               />
             </div>
 
-            <div className="text-[11px] text-forma-text-secondary bg-blue-50 border border-blue-100 p-3 rounded-lg text-left space-y-1.5">
-              <p className="font-semibold text-forma-navy">Device &amp; AR Requirements:</p>
-              <p>
-                &bull; <strong>Android (Scene Viewer):</strong> Requires Chrome + Google Play Services for AR. Must be accessed over a <strong>public HTTPS URL</strong> (e.g. your deployed Render site) so Google's AR services can download the model.
-              </p>
-              <p>
-                &bull; <strong>iOS (Apple Quick Look):</strong> Native iOS AR requires a USDZ model file. Full interactive 3D WebGL viewing works natively on iPhone in Safari.
-              </p>
-              <p>
-                &bull; <strong>Desktop:</strong> Scan the QR code with your Android phone's camera to test room placement instantly.
-              </p>
-            </div>
-
-            {/android/i.test(navigator.userAgent || '') && (
-              <button
-                onClick={() => { setShowARModal(false); setShowBrowserAR(true); }}
-                className="block w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-forma-navy text-white hover:bg-forma-navy/90 transition-colors shadow-forma"
-              >
-                Try AR in Browser
-              </button>
-            )}
+            <p className="text-[11px] text-forma-text-secondary">
+              Scan with your phone camera to place, move, and resize this wall artwork in real time.
+            </p>
 
             <div className="flex items-center gap-2 pt-1">
               <button
+                type="button"
                 onClick={copyPageLink}
                 className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold border border-forma-border hover:bg-forma-muted text-forma-text transition-colors"
               >
                 {copiedLink ? 'Copied Link!' : 'Copy Mobile Link'}
               </button>
               <button
+                type="button"
                 onClick={() => setShowARModal(false)}
                 className="py-2 px-4 rounded-xl text-xs font-semibold bg-forma-accent text-white hover:bg-forma-accent-hover transition-colors shadow-forma"
               >
                 Done
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Browser based Android AR: deliberately WebXR only, so it never opens
-          the external Google Scene Viewer app. */}
-      {showBrowserAR && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-forma-navy/70 backdrop-blur-sm">
-          <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white border border-forma-border shadow-forma-lg">
-            <div className="flex items-center justify-between gap-3 p-4 border-b border-forma-border">
-              <div>
-                <h3 className="text-sm font-bold text-forma-text">Place in Your Room</h3>
-                <p className="text-xs text-forma-text-secondary">Browser AR • camera stays in Chrome • drag to move, pinch to resize</p>
-              </div>
-              <button onClick={() => { setShowBrowserAR(false); setBrowserARStatus('idle'); }} className="px-3 py-1.5 rounded-lg border border-forma-border text-xs font-semibold text-forma-text">Close</button>
-            </div>
-            {browserARReady ? (
-              <div className="relative">
-                <model-viewer
-                  ref={browserARViewerRef}
-                  src={modelUrl.startsWith('http') ? modelUrl : new URL(modelUrl, window.location.origin).href}
-                  alt={productName}
-                  ar
-                  ar-modes="webxr"
-                  ar-scale="auto"
-                  camera-controls
-                  interaction-prompt="none"
-                  touch-action="pan-y"
-                  loading="eager"
-                  style={{ width: '100%', height: 'min(68vh, 560px)', background: '#f1f4f8' }}
-                >
-                  <button slot="ar-button" onClick={() => setBrowserARStatus('starting')} className="absolute bottom-5 left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-lg">
-                    Start Browser AR
-                  </button>
-                </model-viewer>
-                {!browserARModelLoaded && (
-                  <div className="absolute inset-x-5 bottom-20 rounded-xl bg-white/95 p-3 text-center shadow-lg pointer-events-none">
-                    <p className="text-xs font-semibold text-forma-text">Preparing model for camera… {Math.round(browserARProgress * 100)}%</p>
-                    <div className="mt-2 h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${Math.round(browserARProgress * 100)}%` }} /></div>
-                  </div>
-                )}
-                {browserARStatus === 'starting' && <p className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-forma-text shadow">Starting camera…</p>}
-                {browserARStatus === 'failed' && <p className="absolute inset-x-4 top-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 shadow">AR did not start. Check camera permission and phone AR support.</p>}
-              </div>
-            ) : (
-              <div className="h-[min(68vh,560px)] flex items-center justify-center p-6 text-center text-sm text-forma-text-secondary">
-                {browserARError || 'Loading browser AR…'}
-              </div>
-            )}
-            <p className="px-4 pb-4 text-center text-[11px] text-forma-text-secondary">Tap Start Browser AR and allow camera access. Requires Chrome and an ARCore compatible Android phone.</p>
           </div>
         </div>
       )}
