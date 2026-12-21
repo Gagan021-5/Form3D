@@ -1,6 +1,6 @@
-import { Suspense, useRef, useState, useMemo, useEffect, Component } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { OrbitControls, ContactShadows, useGLTF, Html } from '@react-three/drei';
+import { Suspense, useRef, useState, useMemo, useEffect, useCallback, Component } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls, useGLTF, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   RotateCcw,
@@ -13,22 +13,63 @@ import {
   Download,
   Loader2,
   Camera,
+  Move,
+  SlidersHorizontal,
+  ZoomIn,
+  ZoomOut,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  X,
 } from 'lucide-react';
 
-// ─── Inner Model Component with Auto-centering and Normalization ──────
-function ModelMesh({ url, wireframe }) {
-  const gltf = useGLTF(url);
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 3.5;
+const POSITION_LIMIT = 3.5;
+const DEFAULT_TRANSFORM = { x: 0, y: 0, z: 0, scale: 1 };
 
-  // Clone scene so we don't mutate original cached object
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+// ─── Lightweight Radial Shadow Texture (zero FBO/blur cost) ─────────
+function useRadialShadowTexture() {
+  return useMemo(() => {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const half = size / 2;
+      const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
+      gradient.addColorStop(0, 'rgba(23, 36, 58, 0.26)');
+      gradient.addColorStop(0.5, 'rgba(23, 36, 58, 0.10)');
+      gradient.addColorStop(1, 'rgba(23, 36, 58, 0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.needsUpdate = true;
+    return texture;
+  }, []);
+}
+
+// ─── Inner Model Component with Auto-centering and Normalization ──────
+function ModelMesh({ url, wireframe, transform, groupRef, shadowRef }) {
+  const gltf = useGLTF(url);
+  const { invalidate } = useThree();
+  const shadowTexture = useRadialShadowTexture();
+
+  // Normalize once per loaded glTF so UI adjustments never re-clone geometry
   const sceneClone = useMemo(() => {
     const clone = gltf.scene.clone(true);
 
-    // Compute bounding box to center and scale uniformly
     const box = new THREE.Box3().setFromObject(clone);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
 
-    // Normalize scale to fit in a ~2 unit box
     const maxDim = Math.max(size.x, size.y, size.z);
     const scale = maxDim > 0 ? 1.8 / maxDim : 1;
 
@@ -39,12 +80,12 @@ function ModelMesh({ url, wireframe }) {
       -center.z * scale
     );
 
-    // Apply materials / wireframe if selected
-    clone.traverse((child) => {
-      if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
+    return clone;
+  }, [gltf]);
 
+  useEffect(() => {
+    sceneClone.traverse((child) => {
+      if (child.isMesh) {
         if (Array.isArray(child.material)) {
           child.material.forEach((mat) => {
             mat.wireframe = wireframe;
@@ -54,11 +95,58 @@ function ModelMesh({ url, wireframe }) {
         }
       }
     });
+    invalidate();
+  }, [sceneClone, wireframe, invalidate]);
 
-    return clone;
-  }, [gltf, wireframe]);
+  useEffect(() => {
+    return () => {
+      shadowTexture.dispose();
+    };
+  }, [shadowTexture]);
 
-  return <primitive object={sceneClone} />;
+  useEffect(() => {
+    invalidate();
+  }, [transform.x, transform.y, transform.z, transform.scale, invalidate]);
+
+  const shadowScale = 2.4 * transform.scale;
+  const shadowOpacity = clamp(1 - Math.abs(transform.y) * 0.25, 0.2, 1);
+
+  return (
+    <>
+      <group
+        ref={groupRef}
+        position={[transform.x, transform.y, transform.z]}
+        scale={transform.scale}
+      >
+        <primitive object={sceneClone} />
+      </group>
+      <mesh
+        ref={shadowRef}
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[transform.x, -0.505, transform.z]}
+        scale={[shadowScale, shadowScale, 1]}
+      >
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial
+          map={shadowTexture}
+          transparent
+          opacity={shadowOpacity}
+          depthWrite={false}
+        />
+      </mesh>
+    </>
+  );
+}
+
+// ─── Bridge Three.js camera/invalidate to DOM drag handlers ───────────
+function SceneBridge({ sceneApiRef }) {
+  const { camera, size, invalidate } = useThree();
+
+  useEffect(() => {
+    sceneApiRef.current = { camera, size, invalidate };
+  }, [camera, size, invalidate, sceneApiRef]);
+
+  return null;
 }
 
 // ─── Loading Spinner ────────────────────────────────────────────────
@@ -105,9 +193,12 @@ export function ModelViewer({
   className = '',
   enableAR = true,
 }) {
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [interactionMode, setInteractionMode] = useState('camera'); // 'camera' | 'move'
+  const [showAdjustPanel, setShowAdjustPanel] = useState(false);
+  const [transform, setTransform] = useState(DEFAULT_TRANSFORM);
   const [loadError, setLoadError] = useState(null);
   const [showARModal, setShowARModal] = useState(false);
   const [showBrowserAR, setShowBrowserAR] = useState(false);
@@ -119,8 +210,213 @@ export function ModelViewer({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const containerRef = useRef(null);
+  const stageRef = useRef(null);
   const controlsRef = useRef(null);
   const browserARViewerRef = useRef(null);
+  const modelGroupRef = useRef(null);
+  const shadowRef = useRef(null);
+  const sceneApiRef = useRef(null);
+  const transformRef = useRef(DEFAULT_TRANSFORM);
+  const dragStateRef = useRef({
+    active: false,
+    pointers: new Map(),
+    lastX: 0,
+    lastY: 0,
+    pinchDist: null,
+  });
+
+  useEffect(() => {
+    transformRef.current = transform;
+  }, [transform]);
+
+  // Apply direct 3D object updates at 60fps during drag without React re-renders
+  const applyLiveTransform = useCallback((next) => {
+    transformRef.current = next;
+    if (modelGroupRef.current) {
+      modelGroupRef.current.position.set(next.x, next.y, next.z);
+      modelGroupRef.current.scale.setScalar(next.scale);
+    }
+    if (shadowRef.current) {
+      const shadowScale = 2.4 * next.scale;
+      shadowRef.current.position.set(next.x, -0.505, next.z);
+      shadowRef.current.scale.set(shadowScale, shadowScale, 1);
+      if (shadowRef.current.material) {
+        shadowRef.current.material.opacity = clamp(1 - Math.abs(next.y) * 0.25, 0.2, 1);
+      }
+    }
+    sceneApiRef.current?.invalidate?.();
+  }, []);
+
+  const updateTransform = useCallback((updater) => {
+    setTransform((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const clamped = {
+        x: clamp(next.x, -POSITION_LIMIT, POSITION_LIMIT),
+        y: clamp(next.y, -POSITION_LIMIT, POSITION_LIMIT),
+        z: clamp(next.z, -POSITION_LIMIT, POSITION_LIMIT),
+        scale: clamp(next.scale, MIN_SCALE, MAX_SCALE),
+      };
+      transformRef.current = clamped;
+      sceneApiRef.current?.invalidate?.();
+      return clamped;
+    });
+  }, []);
+
+  const nudgeInCameraSpace = useCallback((rightSteps, upSteps) => {
+    const api = sceneApiRef.current;
+    const prev = transformRef.current;
+    if (!api?.camera) {
+      updateTransform({
+        ...prev,
+        x: prev.x + rightSteps * 0.2,
+        y: prev.y + upSteps * 0.2,
+      });
+      return;
+    }
+
+    const camRight = new THREE.Vector3().setFromMatrixColumn(api.camera.matrixWorld, 0).normalize();
+    const camUp = new THREE.Vector3().setFromMatrixColumn(api.camera.matrixWorld, 1).normalize();
+    const stepSize = 0.2;
+
+    updateTransform({
+      ...prev,
+      x: prev.x + camRight.x * rightSteps * stepSize + camUp.x * upSteps * stepSize,
+      y: prev.y + camRight.y * rightSteps * stepSize + camUp.y * upSteps * stepSize,
+      z: prev.z + camRight.z * rightSteps * stepSize + camUp.z * upSteps * stepSize,
+    });
+  }, [updateTransform]);
+
+  const adjustScale = useCallback((delta) => {
+    updateTransform((prev) => ({
+      ...prev,
+      scale: Math.round((prev.scale + delta) * 100) / 100,
+    }));
+  }, [updateTransform]);
+
+  const resetCamera = useCallback(() => {
+    if (controlsRef.current) {
+      controlsRef.current.reset();
+    }
+    sceneApiRef.current?.invalidate?.();
+  }, []);
+
+  const resetModelTransform = useCallback(() => {
+    applyLiveTransform(DEFAULT_TRANSFORM);
+    setTransform(DEFAULT_TRANSFORM);
+  }, [applyLiveTransform]);
+
+  // Pointer drag + pinch handlers when in 'move' mode
+  const handleStagePointerDown = (e) => {
+    if (interactionMode !== 'move') return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const state = dragStateRef.current;
+    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    state.active = true;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    if (state.pointers.size === 2) {
+      const pts = Array.from(state.pointers.values());
+      state.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  };
+
+  const handleStagePointerMove = (e) => {
+    if (interactionMode !== 'move') return;
+    const state = dragStateRef.current;
+    if (!state.active || !state.pointers.has(e.pointerId)) return;
+
+    state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Two-finger pinch expands/shrinks the 3D model
+    if (state.pointers.size === 2) {
+      const pts = Array.from(state.pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (state.pinchDist && state.pinchDist > 0) {
+        const ratio = dist / state.pinchDist;
+        const curr = transformRef.current;
+        applyLiveTransform({
+          ...curr,
+          scale: clamp(curr.scale * ratio, MIN_SCALE, MAX_SCALE),
+        });
+      }
+      state.pinchDist = dist;
+      return;
+    }
+
+    const dx = e.clientX - state.lastX;
+    const dy = e.clientY - state.lastY;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+
+    const api = sceneApiRef.current;
+    const curr = transformRef.current;
+
+    if (!api?.camera || !api?.size?.height) {
+      applyLiveTransform({
+        ...curr,
+        x: clamp(curr.x + dx * 0.008, -POSITION_LIMIT, POSITION_LIMIT),
+        y: clamp(curr.y - dy * 0.008, -POSITION_LIMIT, POSITION_LIMIT),
+      });
+      return;
+    }
+
+    const cam = api.camera;
+    const modelPos = new THREE.Vector3(curr.x, curr.y, curr.z);
+    const distToCamera = Math.max(0.5, cam.position.distanceTo(modelPos));
+    const fovRad = THREE.MathUtils.degToRad(cam.fov || 45);
+    const worldHeight = 2 * distToCamera * Math.tan(fovRad / 2);
+    const unitsPerPx = worldHeight / api.size.height;
+
+    const camRight = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+    const camUp = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).normalize();
+
+    const nextX = curr.x + (camRight.x * dx - camUp.x * dy) * unitsPerPx;
+    const nextY = curr.y + (camRight.y * dx - camUp.y * dy) * unitsPerPx;
+    const nextZ = curr.z + (camRight.z * dx - camUp.z * dy) * unitsPerPx;
+
+    applyLiveTransform({
+      ...curr,
+      x: clamp(nextX, -POSITION_LIMIT, POSITION_LIMIT),
+      y: clamp(nextY, -POSITION_LIMIT, POSITION_LIMIT),
+      z: clamp(nextZ, -POSITION_LIMIT, POSITION_LIMIT),
+    });
+  };
+
+  const handleStagePointerUp = (e) => {
+    const state = dragStateRef.current;
+    if (!state.pointers.has(e.pointerId)) return;
+    state.pointers.delete(e.pointerId);
+    if (state.pointers.size < 2) state.pinchDist = null;
+    if (state.pointers.size === 1) {
+      const remaining = Array.from(state.pointers.values())[0];
+      state.lastX = remaining.x;
+      state.lastY = remaining.y;
+    }
+    if (state.pointers.size === 0) {
+      state.active = false;
+      setTransform({ ...transformRef.current });
+    }
+  };
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || interactionMode !== 'move') return;
+
+    const onWheel = (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const curr = transformRef.current;
+      const next = {
+        ...curr,
+        scale: clamp(Math.round(curr.scale * factor * 100) / 100, MIN_SCALE, MAX_SCALE),
+      };
+      applyLiveTransform(next);
+      setTransform(next);
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [interactionMode, applyLiveTransform]);
 
   useEffect(() => {
     if (!showBrowserAR || !browserARReady || !browserARViewerRef.current) return;
@@ -172,12 +468,6 @@ export function ModelViewer({
     script.addEventListener('error', () => setBrowserARError('Could not load the browser AR viewer. Check your internet connection and try again.'), { once: true });
     customElements.whenDefined('model-viewer').then(() => setBrowserARReady(true)).catch(() => {});
   }, []);
-
-  const resetCamera = () => {
-    if (controlsRef.current) {
-      controlsRef.current.reset();
-    }
-  };
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
@@ -273,96 +563,342 @@ export function ModelViewer({
       className={`relative w-full min-h-[350px] sm:min-h-[440px] rounded-2xl overflow-hidden bg-gradient-to-b from-[#F7F9FC] to-[#EEF2F7] border border-forma-border card-shadow select-none ${className}`}
     >
       {/* Release the studio WebGL context before opening the camera viewer. */}
-      {!showBrowserAR && <ThreeErrorBoundary
-        fallback={(err) => (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 bg-forma-muted text-center">
-            <AlertCircle className="w-8 h-8 text-forma-error mb-2" />
-            <p className="text-sm font-semibold text-forma-text">3D Rendering Error</p>
-            <p className="text-xs text-forma-text-secondary max-w-sm mt-1">{err.message}</p>
-            {onDownload && (
-              <button
-                onClick={onDownload}
-                className="mt-4 px-3.5 py-1.5 text-xs font-medium bg-forma-accent text-white rounded-lg flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download Raw GLB
-              </button>
-            )}
-          </div>
-        )}
-      >
-        <Canvas
-          shadows
-          camera={{ position: [0, 1.2, 2.8], fov: 45 }}
-          className="w-full h-full cursor-grab active:cursor-grabbing"
-          gl={{ antialias: true, alpha: true, toneMapping: THREE.ACESFilmicToneMapping }}
+      {!showBrowserAR && (
+        <ThreeErrorBoundary
+          fallback={(err) => (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 bg-forma-muted text-center">
+              <AlertCircle className="w-8 h-8 text-forma-error mb-2" />
+              <p className="text-sm font-semibold text-forma-text">3D Rendering Error</p>
+              <p className="text-xs text-forma-text-secondary max-w-sm mt-1">{err.message}</p>
+              {onDownload && (
+                <button
+                  onClick={onDownload}
+                  className="mt-4 px-3.5 py-1.5 text-xs font-medium bg-forma-accent text-white rounded-lg flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Raw GLB
+                </button>
+              )}
+            </div>
+          )}
         >
-          {/* Neutral studio lighting */}
-          <ambientLight intensity={0.9} />
-          <directionalLight
-            position={[5, 8, 6]}
-            intensity={1.2}
-            castShadow
-            shadow-mapSize-width={1024}
-            shadow-mapSize-height={1024}
-            shadow-bias={-0.0001}
-          />
-          <directionalLight position={[-6, 4, -4]} intensity={0.6} />
-          <directionalLight position={[0, -4, 2]} intensity={0.25} />
+          <div
+            ref={stageRef}
+            className={`w-full h-full ${
+              interactionMode === 'move'
+                ? 'cursor-move touch-none'
+                : 'cursor-grab active:cursor-grabbing'
+            }`}
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handleStagePointerUp}
+            onPointerCancel={handleStagePointerUp}
+          >
+            <Canvas
+              frameloop={autoRotate ? 'always' : 'demand'}
+              dpr={[1, 1.5]}
+              camera={{ position: [0, 1.2, 2.8], fov: 45 }}
+              className="w-full h-full"
+              gl={{
+                antialias: true,
+                alpha: true,
+                powerPreference: 'high-performance',
+                toneMapping: THREE.ACESFilmicToneMapping,
+              }}
+            >
+              <SceneBridge sceneApiRef={sceneApiRef} />
 
-          <Suspense fallback={<Loader />}>
-            <ModelMesh url={modelUrl} wireframe={wireframe} />
-            <ContactShadows
-              position={[0, -0.5, 0]}
-              opacity={0.35}
-              scale={4.5}
-              blur={2.4}
-              far={2}
-            />
-          </Suspense>
+              {/* Neutral studio lighting */}
+              <ambientLight intensity={0.95} />
+              <directionalLight position={[5, 8, 6]} intensity={1.15} />
+              <directionalLight position={[-6, 4, -4]} intensity={0.6} />
+              <directionalLight position={[0, -4, 2]} intensity={0.25} />
 
-          <OrbitControls
-            ref={controlsRef}
-            makeDefault
-            autoRotate={autoRotate}
-            autoRotateSpeed={1.8}
-            enableDamping
-            dampingFactor={0.05}
-            minDistance={1.0}
-            maxDistance={8.0}
-            maxPolarAngle={Math.PI / 2 + 0.15}
-          />
-        </Canvas>
-      </ThreeErrorBoundary>}
+              <Suspense fallback={<Loader />}>
+                <ModelMesh
+                  url={modelUrl}
+                  wireframe={wireframe}
+                  transform={transform}
+                  groupRef={modelGroupRef}
+                  shadowRef={shadowRef}
+                />
+              </Suspense>
+
+              <OrbitControls
+                ref={controlsRef}
+                makeDefault
+                enabled={interactionMode === 'camera'}
+                autoRotate={autoRotate}
+                autoRotateSpeed={1.2}
+                enableDamping
+                dampingFactor={0.08}
+                enablePan
+                screenSpacePanning
+                rotateSpeed={0.75}
+                panSpeed={0.85}
+                zoomSpeed={0.9}
+                minDistance={0.35}
+                maxDistance={14}
+                maxPolarAngle={Math.PI}
+              />
+            </Canvas>
+          </div>
+        </ThreeErrorBoundary>
+      )}
+
+      {/* Subtle Interaction Hint */}
+      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-10">
+        <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[85%]">
+          {interactionMode === 'move'
+            ? 'Move Mode • Drag to move left/right/up/down • Scroll or pinch to resize'
+            : 'Camera Mode • Drag to rotate • Right-drag/2-finger to pan • Scroll to zoom'}
+        </span>
+      </div>
+
+      {/* Collapsible Size & Position Adjustment Panel */}
+      {showAdjustPanel && (
+        <div className="absolute top-12 right-3 z-20 w-64 max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/95 backdrop-blur-md border border-forma-border shadow-forma-lg p-3.5 space-y-3 text-xs select-auto">
+          <div className="flex items-center justify-between border-b border-forma-border pb-2">
+            <span className="font-bold text-forma-text flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-forma-accent" />
+              <span>Adjust 3D Model</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAdjustPanel(false)}
+              className="p-1 rounded-lg text-forma-text-secondary hover:text-forma-text hover:bg-forma-muted"
+              title="Close adjustment panel"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Expand / Shrink */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-forma-text">Size</span>
+              <span className="font-mono text-[11px] text-forma-text-secondary">
+                {transform.scale.toFixed(2)}x
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => adjustScale(-0.15)}
+                title="Shrink model"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted text-forma-text"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <input
+                type="range"
+                min={MIN_SCALE}
+                max={MAX_SCALE}
+                step={0.05}
+                value={transform.scale}
+                onChange={(e) =>
+                  updateTransform((prev) => ({ ...prev, scale: parseFloat(e.target.value) }))
+                }
+                aria-label="Model scale"
+                className="flex-1 accent-forma-accent cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => adjustScale(0.15)}
+                title="Expand model"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted text-forma-text"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Directional Move (Left / Right / Up / Down) */}
+          <div className="space-y-1.5">
+            <span className="font-semibold text-forma-text block">Move Position</span>
+            <div className="grid grid-cols-3 gap-1 w-28 mx-auto">
+              <div />
+              <button
+                type="button"
+                onClick={() => nudgeInCameraSpace(0, 1)}
+                title="Move Up"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <div />
+              <button
+                type="button"
+                onClick={() => nudgeInCameraSpace(-1, 0)}
+                title="Move Left"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={resetModelTransform}
+                title="Center Model"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted text-[10px] font-bold text-forma-accent"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                onClick={() => nudgeInCameraSpace(1, 0)}
+                title="Move Right"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <div />
+              <button
+                type="button"
+                onClick={() => nudgeInCameraSpace(0, -1)}
+                title="Move Down"
+                className="p-1.5 rounded-lg border border-forma-border hover:bg-forma-muted flex items-center justify-center text-forma-text"
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <div />
+            </div>
+          </div>
+
+          {/* Fine Sliders */}
+          <div className="space-y-2 pt-1 border-t border-forma-border">
+            <label className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-forma-text-secondary w-14">Left / Right</span>
+              <input
+                type="range"
+                min={-POSITION_LIMIT}
+                max={POSITION_LIMIT}
+                step={0.05}
+                value={transform.x}
+                onChange={(e) =>
+                  updateTransform((prev) => ({ ...prev, x: parseFloat(e.target.value) }))
+                }
+                className="flex-1 accent-forma-accent cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-forma-text-secondary w-14">Up / Down</span>
+              <input
+                type="range"
+                min={-POSITION_LIMIT}
+                max={POSITION_LIMIT}
+                step={0.05}
+                value={transform.y}
+                onChange={(e) =>
+                  updateTransform((prev) => ({ ...prev, y: parseFloat(e.target.value) }))
+                }
+                className="flex-1 accent-forma-accent cursor-pointer"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={resetModelTransform}
+              className="flex-1 py-1.5 px-2 rounded-lg border border-forma-border hover:bg-forma-muted text-[11px] font-semibold text-forma-text"
+            >
+              Reset Model
+            </button>
+            <button
+              type="button"
+              onClick={resetCamera}
+              className="flex-1 py-1.5 px-2 rounded-lg border border-forma-border hover:bg-forma-muted text-[11px] font-semibold text-forma-text"
+            >
+              Reset Camera
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Unified Floating Toolbar Controls */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center pointer-events-none max-w-[calc(100%-1.5rem)]">
-        <div className="flex items-center gap-1 sm:gap-1.5 p-1.5 bg-white/95 backdrop-blur-md rounded-2xl border border-forma-border shadow-forma-md pointer-events-auto">
+        <div className="flex items-center gap-1 sm:gap-1.5 p-1.5 bg-white/95 backdrop-blur-md rounded-2xl border border-forma-border shadow-forma-md pointer-events-auto overflow-x-auto max-w-full">
           {enableAR && (
             <>
               <button
                 onClick={handleViewInRoom}
                 title="View in Your Room (AR Camera)"
-                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition-all flex items-center gap-1.5 shadow-md"
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition-all flex items-center gap-1.5 shadow-md shrink-0"
               >
                 <Camera className="w-3.5 h-3.5 text-white" />
                 <span>View in Room</span>
               </button>
-              <div className="w-[1px] h-5 bg-forma-border mx-1" />
+              <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
             </>
           )}
 
+          {/* Move Model vs Camera Orbit toggle */}
           <button
-            onClick={resetCamera}
-            title="Reset Camera Position"
-            className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors"
+            type="button"
+            onClick={() => setInteractionMode((m) => (m === 'camera' ? 'move' : 'camera'))}
+            title={
+              interactionMode === 'move'
+                ? 'Switch to Camera Orbit Mode'
+                : 'Move 3D Model (Drag Left/Right/Up/Down)'
+            }
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 ${
+              interactionMode === 'move'
+                ? 'text-white bg-forma-accent shadow-sm'
+                : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
+            }`}
+          >
+            <Move className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{interactionMode === 'move' ? 'Moving Logo' : 'Move Logo'}</span>
+          </button>
+
+          {/* Quick Shrink / Expand */}
+          <button
+            type="button"
+            onClick={() => adjustScale(-0.15)}
+            title="Shrink 3D Model"
+            className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => adjustScale(0.15)}
+            title="Expand 3D Model"
+            className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+
+          {/* Adjust Panel Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowAdjustPanel((v) => !v)}
+            title="Fine-tune Position & Size"
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
+              showAdjustPanel
+                ? 'text-forma-accent bg-forma-accent/10'
+                : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+
+          <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
+
+          <button
+            onClick={() => {
+              resetCamera();
+              resetModelTransform();
+            }}
+            title="Reset Camera & Model Position"
+            className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
             onClick={() => setAutoRotate(!autoRotate)}
             title={autoRotate ? 'Pause Rotation' : 'Auto Rotate'}
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors ${
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
               autoRotate ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
             }`}
           >
@@ -371,7 +907,7 @@ export function ModelViewer({
           <button
             onClick={() => setWireframe(!wireframe)}
             title="Toggle Wireframe Inspection"
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors ${
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
               wireframe ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
             }`}
           >
@@ -380,18 +916,18 @@ export function ModelViewer({
           <button
             onClick={toggleFullscreen}
             title="Toggle Fullscreen"
-            className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors"
+            className="p-2 sm:p-1.5 text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors shrink-0"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
 
           {onDownload && (
             <>
-              <div className="w-[1px] h-5 bg-forma-border mx-1" />
+              <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
               <button
                 onClick={onDownload}
                 title="Download 3D Model"
-                className="px-3 py-1.5 text-xs font-semibold text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors flex items-center gap-1.5"
+                className="px-2.5 py-1.5 text-xs font-semibold text-forma-text hover:text-forma-accent hover:bg-forma-muted rounded-xl transition-colors flex items-center gap-1.5 shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">Download</span>
@@ -399,13 +935,6 @@ export function ModelViewer({
             </>
           )}
         </div>
-      </div>
-
-      {/* Subtle Interaction Hint */}
-      <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
-        <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[85%]">
-          3D Studio &bull; Drag to rotate &bull; Scroll to zoom
-        </span>
       </div>
 
       {/* AR Placement Handoff Modal (for Desktop or iOS guidance) */}
@@ -489,7 +1018,7 @@ export function ModelViewer({
             <div className="flex items-center justify-between gap-3 p-4 border-b border-forma-border">
               <div>
                 <h3 className="text-sm font-bold text-forma-text">Place in Your Room</h3>
-                <p className="text-xs text-forma-text-secondary">Browser AR • camera stays in Chrome</p>
+                <p className="text-xs text-forma-text-secondary">Browser AR • camera stays in Chrome • drag to move, pinch to resize</p>
               </div>
               <button onClick={() => { setShowBrowserAR(false); setBrowserARStatus('idle'); }} className="px-3 py-1.5 rounded-lg border border-forma-border text-xs font-semibold text-forma-text">Close</button>
             </div>
@@ -501,8 +1030,9 @@ export function ModelViewer({
                   alt={productName}
                   ar
                   ar-modes="webxr"
-                  ar-scale="fixed"
+                  ar-scale="auto"
                   camera-controls
+                  interaction-prompt="none"
                   touch-action="pan-y"
                   loading="eager"
                   style={{ width: '100%', height: 'min(68vh, 560px)', background: '#f1f4f8' }}
