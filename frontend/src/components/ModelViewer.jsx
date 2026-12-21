@@ -22,6 +22,8 @@ import {
   VideoOff,
   Frame,
   Sparkles,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 
 const MODEL_VIEWER_CDN = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js';
@@ -77,6 +79,7 @@ export function ModelViewer({
   const [viewMode, setViewMode] = useState('studio'); // 'studio' | 'wall' | 'camera'
   const [wallColorId, setWallColorId] = useState('warm-plaster');
   const [interactionMode, setInteractionMode] = useState('camera'); // 'camera' | 'move'
+  const [isLocked, setIsLocked] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showAdjustPanel, setShowAdjustPanel] = useState(false);
@@ -151,7 +154,7 @@ export function ModelViewer({
     customElements
       .whenDefined('model-viewer')
       .then(() => setViewerReady(true))
-      .catch(() => { });
+      .catch(() => {});
 
     return () => {
       script?.removeEventListener('error', onError);
@@ -273,7 +276,7 @@ export function ModelViewer({
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => { });
+          await videoRef.current.play().catch(() => {});
         }
         setCameraActive(true);
       } catch (err) {
@@ -352,14 +355,14 @@ export function ModelViewer({
     const viewer = viewerRef.current;
     if (!viewer) return;
     const stepPx = Math.max(28, Math.round(viewer.clientHeight * 0.06));
-    viewer.interpolationDecay = 70;
+    viewer.interpolationDecay = 15;
     shiftModelByPixels(dirX * stepPx, -dirY * stepPx);
   }, [shiftModelByPixels]);
 
   const resetPositionAndSize = useCallback(() => {
     const viewer = viewerRef.current;
     if (viewer) {
-      viewer.interpolationDecay = 80;
+      viewer.interpolationDecay = 15;
       const base = baseTargetRef.current;
       viewer.cameraTarget = `${base.x}m ${base.y}m ${base.z}m`;
       viewer.fieldOfView = `${baseFovRef.current}deg`;
@@ -371,7 +374,7 @@ export function ModelViewer({
   const resetCameraAngle = useCallback(() => {
     const viewer = viewerRef.current;
     if (viewer) {
-      viewer.interpolationDecay = 80;
+      viewer.interpolationDecay = 15;
       viewer.cameraOrbit = DEFAULT_ORBIT;
     }
   }, []);
@@ -432,7 +435,7 @@ export function ModelViewer({
     if (state.pointers.size === 0) {
       state.active = false;
       if (viewerRef.current) {
-        viewerRef.current.interpolationDecay = 80;
+        viewerRef.current.interpolationDecay = 15;
       }
     }
   };
@@ -440,7 +443,7 @@ export function ModelViewer({
   // Non-passive wheel zoom/resize in Move mode
   useEffect(() => {
     const el = moveOverlayRef.current;
-    if (!el || interactionMode !== 'move') return;
+    if (!el || interactionMode !== 'move' || isLocked) return;
 
     const onWheel = (e) => {
       e.preventDefault();
@@ -450,33 +453,24 @@ export function ModelViewer({
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [interactionMode, applyScale]);
+  }, [interactionMode, isLocked, applyScale]);
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => { });
+      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
     } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => { });
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
     }
   };
 
-  // Open Wall Camera or AR Wall Placement
-  const handleViewInRoom = useCallback(async () => {
-    const viewer = viewerRef.current;
+  // Open rock-solid Live Wall Camera on mobile (no ARCore plane drift) or modal on desktop
+  const handleViewInRoom = useCallback(() => {
     const userAgent = (navigator.userAgent || '').toLowerCase();
     const isMobile = /android|iphone|ipad|ipod/.test(userAgent);
 
-    if (viewer && viewer.canActivateAR && isMobile) {
-      try {
-        await viewer.activateAR();
-        return;
-      } catch {
-        // Fall through to Live Wall Camera if WebXR requires user tap or fails
-      }
-    }
-
     if (isMobile) {
+      setIsLocked(false);
       setViewMode('camera');
       setInteractionMode('move');
     } else {
@@ -489,12 +483,7 @@ export function ModelViewer({
     if (typeof window === 'undefined' || !resolvedModelUrl) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('ar') === 'true') {
-      const userAgent = (navigator.userAgent || '').toLowerCase();
-      if (/android|iphone|ipad|ipod/.test(userAgent)) {
-        setShowARModal(true);
-      } else {
-        setShowARModal(true);
-      }
+      setShowARModal(true);
     }
   }, [resolvedModelUrl]);
 
@@ -590,22 +579,22 @@ export function ModelViewer({
           ref={viewerRef}
           src={resolvedModelUrl}
           alt={productName}
-          camera-controls
-          enable-pan
+          camera-controls={isLocked ? undefined : ''}
+          enable-pan={isLocked ? undefined : ''}
           interaction-prompt="none"
           camera-orbit={DEFAULT_ORBIT}
           min-field-of-view="8deg"
           max-field-of-view="85deg"
-          interpolation-decay="80"
+          interpolation-decay="15"
           environment-image="neutral"
           tone-mapping="commerce"
           exposure={String(exposure)}
           shadow-intensity={viewMode === 'camera' ? '0' : viewMode === 'wall' ? '0.45' : '0.7'}
           shadow-softness="0.9"
-          auto-rotate={autoRotate ? '' : undefined}
+          auto-rotate={autoRotate && !isLocked ? '' : undefined}
           auto-rotate-delay="0"
           rotation-per-second="18deg"
-          touch-action={interactionMode === 'move' ? 'none' : 'pan-y'}
+          touch-action={isLocked ? 'auto' : interactionMode === 'move' ? 'none' : 'pan-y'}
           ar
           ar-modes="webxr quick-look"
           ar-placement={arPlacement}
@@ -619,6 +608,7 @@ export function ModelViewer({
             height: '100%',
             minHeight: 'inherit',
             backgroundColor: 'transparent',
+            pointerEvents: isLocked ? 'none' : 'auto',
             '--poster-color': 'transparent',
           }}
         >
@@ -632,7 +622,7 @@ export function ModelViewer({
       )}
 
       {/* Transparent Drag/Pinch Capture Layer when Move Artwork Mode is active */}
-      {interactionMode === 'move' && (
+      {interactionMode === 'move' && !isLocked && (
         <div
           ref={moveOverlayRef}
           onPointerDown={handleMovePointerDown}
@@ -700,10 +690,11 @@ export function ModelViewer({
           <button
             type="button"
             onClick={() => setViewMode('studio')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${viewMode === 'studio'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${
+              viewMode === 'studio'
                 ? 'bg-forma-text text-white'
                 : 'text-forma-text-secondary hover:text-forma-text'
-              }`}
+            }`}
           >
             <Sparkles className="w-3 h-3" />
             <span>3D Studio</span>
@@ -711,10 +702,11 @@ export function ModelViewer({
           <button
             type="button"
             onClick={() => setViewMode('wall')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${viewMode === 'wall'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${
+              viewMode === 'wall'
                 ? 'bg-forma-text text-white'
                 : 'text-forma-text-secondary hover:text-forma-text'
-              }`}
+            }`}
           >
             <Frame className="w-3 h-3" />
             <span>On Wall</span>
@@ -729,10 +721,11 @@ export function ModelViewer({
                 setInteractionMode('move');
               }
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${viewMode === 'camera'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${
+              viewMode === 'camera'
                 ? 'bg-blue-600 text-white'
                 : 'text-forma-text-secondary hover:text-forma-text'
-              }`}
+            }`}
           >
             {viewMode === 'camera' ? <VideoOff className="w-3 h-3" /> : <Video className="w-3 h-3" />}
             <span>{viewMode === 'camera' ? 'Stop Camera' : 'Wall Camera'}</span>
@@ -750,10 +743,11 @@ export function ModelViewer({
                 title={wall.name}
                 onClick={() => setWallColorId(wall.id)}
                 style={{ background: wall.bg }}
-                className={`w-4 h-4 rounded-full border transition-transform ${wallColorId === wall.id
+                className={`w-4 h-4 rounded-full border transition-transform ${
+                  wallColorId === wall.id
                     ? 'border-forma-accent scale-125 ring-2 ring-forma-accent/30'
                     : 'border-slate-300 hover:scale-110'
-                  }`}
+                }`}
               />
             ))}
           </div>
@@ -761,7 +755,9 @@ export function ModelViewer({
 
         {viewMode === 'camera' && cameraActive && (
           <span className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-black/60 text-white backdrop-blur-sm">
-            {interactionMode === 'move'
+            {isLocked
+              ? 'Artwork Locked • Tap Lock to adjust'
+              : interactionMode === 'move'
               ? 'Drag artwork to position • Pinch to resize'
               : 'Drag to rotate 3D angle • Pinch to zoom'}
           </span>
@@ -900,16 +896,18 @@ export function ModelViewer({
               <button
                 type="button"
                 onClick={() => setArPlacement('wall')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${arPlacement === 'wall' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
-                  }`}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                  arPlacement === 'wall' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
+                }`}
               >
                 Wall
               </button>
               <button
                 type="button"
                 onClick={() => setArPlacement('floor')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${arPlacement === 'floor' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
-                  }`}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                  arPlacement === 'floor' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
+                }`}
               >
                 Floor
               </button>
@@ -956,19 +954,38 @@ export function ModelViewer({
           {/* Move Artwork vs Orbit Camera Mode Toggle */}
           <button
             type="button"
-            onClick={() => setInteractionMode((m) => (m === 'camera' ? 'move' : 'camera'))}
+            onClick={() => {
+              setIsLocked(false);
+              setInteractionMode((m) => (m === 'camera' ? 'move' : 'camera'));
+            }}
             title={
               interactionMode === 'move'
                 ? 'Switch to 3D Camera Orbit'
                 : 'Drag to Move Artwork Left/Right/Up/Down'
             }
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 ${interactionMode === 'move'
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 ${
+              interactionMode === 'move' && !isLocked
                 ? 'text-white bg-forma-accent shadow-sm'
                 : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-              }`}
+            }`}
           >
             <Move className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{interactionMode === 'move' ? 'Moving Art' : 'Move Art'}</span>
+          </button>
+
+          {/* Lock Position Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsLocked((v) => !v)}
+            title={isLocked ? 'Unlock 3D Position & Camera' : 'Lock 3D Position (Prevent Accidental Movement)'}
+            className={`px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 ${
+              isLocked
+                ? 'text-amber-700 bg-amber-100 border border-amber-300'
+                : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
+            }`}
+          >
+            {isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+            <span className="hidden md:inline">{isLocked ? 'Locked' : 'Lock'}</span>
           </button>
 
           {/* Quick Shrink / Expand */}
@@ -994,10 +1011,11 @@ export function ModelViewer({
             type="button"
             onClick={() => setShowAdjustPanel((v) => !v)}
             title="Adjust Size, Position & Wall Lighting"
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${showAdjustPanel
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
+              showAdjustPanel
                 ? 'text-forma-accent bg-forma-accent/10'
                 : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-              }`}
+            }`}
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
@@ -1019,8 +1037,9 @@ export function ModelViewer({
             type="button"
             onClick={() => setAutoRotate((v) => !v)}
             title={autoRotate ? 'Pause Rotation' : 'Auto Rotate'}
-            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${autoRotate ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
-              }`}
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
+              autoRotate ? 'text-forma-accent bg-forma-accent/10' : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
+            }`}
           >
             {autoRotate ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           </button>
