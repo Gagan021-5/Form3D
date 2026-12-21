@@ -20,8 +20,6 @@ import {
   X,
   Video,
   VideoOff,
-  Frame,
-  Sparkles,
   Lock,
   Unlock,
 } from 'lucide-react';
@@ -30,14 +28,6 @@ const MODEL_VIEWER_CDN = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4
 const MIN_SCALE = 0.35;
 const MAX_SCALE = 2.5;
 const DEFAULT_ORBIT = '12deg 84deg auto';
-
-const WALL_COLORS = [
-  { id: 'gallery-white', name: 'Gallery White', bg: 'linear-gradient(180deg, #F8F7F4 0%, #EDEAE2 82%, #DCD6CA 100%)' },
-  { id: 'warm-plaster', name: 'Warm Plaster', bg: 'linear-gradient(180deg, #EFE9DF 0%, #E2D8C8 82%, #CFC3B0 100%)' },
-  { id: 'sandstone', name: 'Sandstone', bg: 'linear-gradient(180deg, #E5DDD3 0%, #D5C9BA 82%, #C2B4A2 100%)' },
-  { id: 'sage', name: 'Sage Wall', bg: 'linear-gradient(180deg, #DDE3DB 0%, #CBD4C8 82%, #B5C1B1 100%)' },
-  { id: 'charcoal', name: 'Charcoal', bg: 'linear-gradient(180deg, #363D49 0%, #262C36 82%, #1B2028 100%)' },
-];
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -75,9 +65,8 @@ export function ModelViewer({
   const [modelLoaded, setModelLoaded] = useState(false);
   const [loadError, setLoadError] = useState(null);
 
-  // Amazon-grade Studio / Wall / Live Wall Camera modes
-  const [viewMode, setViewMode] = useState('studio'); // 'studio' | 'wall' | 'camera'
-  const [wallColorId, setWallColorId] = useState('warm-plaster');
+  // Dedicated 3D Live View ('studio') vs Live Room Camera ('camera')
+  const [viewMode, setViewMode] = useState('studio'); // 'studio' | 'camera'
   const [interactionMode, setInteractionMode] = useState('camera'); // 'camera' | 'move'
   const [isLocked, setIsLocked] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -85,7 +74,6 @@ export function ModelViewer({
   const [showAdjustPanel, setShowAdjustPanel] = useState(false);
   const [scaleMultiplier, setScaleMultiplier] = useState(1);
   const [exposure, setExposure] = useState(1.05);
-  const [arPlacement, setArPlacement] = useState('wall'); // 'wall' | 'floor'
 
   // Live Wall Camera (getUserMedia) state
   const [cameraActive, setCameraActive] = useState(false);
@@ -493,17 +481,12 @@ export function ModelViewer({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const activeWall = WALL_COLORS.find((w) => w.id === wallColorId) || WALL_COLORS[1];
-
   const stageStyle = useMemo(() => {
     if (viewMode === 'camera') {
       return { background: '#0F172A' };
     }
-    if (viewMode === 'wall') {
-      return { background: activeWall.bg };
-    }
     return { background: 'linear-gradient(180deg, #F8FAFC 0%, #EEF2F7 100%)' };
-  }, [viewMode, activeWall]);
+  }, [viewMode]);
 
   if (loadError || viewerScriptError) {
     return (
@@ -548,7 +531,7 @@ export function ModelViewer({
       style={stageStyle}
       className={`relative w-full min-h-[380px] sm:min-h-[460px] rounded-2xl overflow-hidden border border-forma-border card-shadow select-none transition-colors duration-300 ${className}`}
     >
-      {/* Live Room Camera Feed (when Preview on Wall Camera is active) */}
+      {/* Live Room Camera Feed (when View in Room Camera is active) */}
       {viewMode === 'camera' && (
         <video
           ref={videoRef}
@@ -557,20 +540,6 @@ export function ModelViewer({
           muted
           className="absolute inset-0 w-full h-full object-cover z-0"
         />
-      )}
-
-      {/* Subtle architectural wall lighting & baseboard cue in On Wall mode */}
-      {viewMode === 'wall' && (
-        <div className="absolute inset-0 pointer-events-none z-0">
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 24%, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 62%)',
-            }}
-          />
-          <div className="absolute inset-x-0 bottom-0 h-8 bg-black/10 border-t border-white/25" />
-        </div>
       )}
 
       {/* Primary Amazon-style Google <model-viewer> Engine */}
@@ -589,7 +558,7 @@ export function ModelViewer({
           environment-image="neutral"
           tone-mapping="commerce"
           exposure={String(exposure)}
-          shadow-intensity={viewMode === 'camera' ? '0' : viewMode === 'wall' ? '0.45' : '0.7'}
+          shadow-intensity={viewMode === 'camera' ? '0' : '0.7'}
           shadow-softness="0.9"
           auto-rotate={autoRotate && !isLocked ? '' : undefined}
           auto-rotate-delay="0"
@@ -597,7 +566,7 @@ export function ModelViewer({
           touch-action={isLocked ? 'auto' : interactionMode === 'move' ? 'none' : 'pan-y'}
           ar
           ar-modes="webxr quick-look"
-          ar-placement={arPlacement}
+          ar-placement="wall"
           ar-scale="auto"
           loading="eager"
           reveal="auto"
@@ -672,11 +641,11 @@ export function ModelViewer({
                   onClick={() => {
                     setArStatusMessage(null);
                     setCameraError(null);
-                    setViewMode('wall');
+                    setViewMode('studio');
                   }}
                   className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-forma-muted hover:bg-slate-200 text-forma-text"
                 >
-                  Switch to Gallery Wall Mode
+                  Back to 3D Live View
                 </button>
               </>
             )}
@@ -684,82 +653,37 @@ export function ModelViewer({
         </div>
       )}
 
-      {/* Top Bar: Environment Switcher (Studio | On Wall | Live Camera) + Wall Swatches */}
+      {/* Top Status / Room Camera Exit Bar */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="inline-flex items-center p-1 rounded-xl bg-white/92 backdrop-blur-md border border-forma-border shadow-forma-sm pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode('studio')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${
-              viewMode === 'studio'
-                ? 'bg-forma-text text-white'
-                : 'text-forma-text-secondary hover:text-forma-text'
-            }`}
-          >
-            <Sparkles className="w-3 h-3" />
-            <span>3D Studio</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('wall')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${
-              viewMode === 'wall'
-                ? 'bg-forma-text text-white'
-                : 'text-forma-text-secondary hover:text-forma-text'
-            }`}
-          >
-            <Frame className="w-3 h-3" />
-            <span>On Wall</span>
-          </button>
+        {viewMode === 'camera' ? (
           <button
             type="button"
             onClick={() => {
-              if (viewMode === 'camera') {
-                setViewMode('wall');
-              } else {
-                setViewMode('camera');
-                setInteractionMode('move');
-              }
+              setViewMode('studio');
+              setInteractionMode('camera');
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 ${
-              viewMode === 'camera'
-                ? 'bg-blue-600 text-white'
-                : 'text-forma-text-secondary hover:text-forma-text'
-            }`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-white/95 backdrop-blur-md border border-forma-border shadow-forma-sm text-forma-text hover:bg-forma-muted pointer-events-auto"
           >
-            {viewMode === 'camera' ? <VideoOff className="w-3 h-3" /> : <Video className="w-3 h-3" />}
-            <span>{viewMode === 'camera' ? 'Stop Camera' : 'Wall Camera'}</span>
+            <VideoOff className="w-3.5 h-3.5 text-forma-error" />
+            <span>Exit Room Camera</span>
           </button>
-        </div>
-
-        {/* Wall Color Swatches when On Wall is selected */}
-        {viewMode === 'wall' && (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/92 backdrop-blur-md border border-forma-border shadow-forma-sm pointer-events-auto">
-            <span className="text-[10px] font-semibold text-forma-text-secondary hidden sm:inline">Wall:</span>
-            {WALL_COLORS.map((wall) => (
-              <button
-                key={wall.id}
-                type="button"
-                title={wall.name}
-                onClick={() => setWallColorId(wall.id)}
-                style={{ background: wall.bg }}
-                className={`w-4 h-4 rounded-full border transition-transform ${
-                  wallColorId === wall.id
-                    ? 'border-forma-accent scale-125 ring-2 ring-forma-accent/30'
-                    : 'border-slate-300 hover:scale-110'
-                }`}
-              />
-            ))}
-          </div>
+        ) : (
+          <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[85%]">
+            {isLocked
+              ? '3D Live View • Locked'
+              : interactionMode === 'move'
+              ? 'Move Mode • Drag left/right/up/down • Scroll or pinch to resize'
+              : '3D Live View • Drag to rotate • Right-drag/2-finger to pan • Scroll to zoom'}
+          </span>
         )}
 
         {viewMode === 'camera' && cameraActive && (
           <span className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-black/60 text-white backdrop-blur-sm">
             {isLocked
-              ? 'Artwork Locked • Tap Lock to adjust'
+              ? 'Locked • Tap Lock to adjust'
               : interactionMode === 'move'
-              ? 'Drag artwork to position • Pinch to resize'
-              : 'Drag to rotate 3D angle • Pinch to zoom'}
+              ? 'Drag to position • Pinch to resize'
+              : 'Drag to rotate 3D • Pinch to zoom'}
           </span>
         )}
       </div>
@@ -889,31 +813,6 @@ export function ModelViewer({
             />
           </div>
 
-          {/* AR Surface Target (Wall vs Floor) */}
-          <div className="flex items-center justify-between pt-1 border-t border-forma-border">
-            <span className="text-[11px] font-semibold text-forma-text">AR Surface</span>
-            <div className="inline-flex rounded-lg border border-forma-border p-0.5 bg-forma-muted">
-              <button
-                type="button"
-                onClick={() => setArPlacement('wall')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                  arPlacement === 'wall' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
-                }`}
-              >
-                Wall
-              </button>
-              <button
-                type="button"
-                onClick={() => setArPlacement('floor')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                  arPlacement === 'floor' ? 'bg-white text-forma-accent shadow-sm' : 'text-forma-text-secondary'
-                }`}
-              >
-                Floor
-              </button>
-            </div>
-          </div>
-
           <div className="flex items-center gap-1.5 pt-1">
             <button
               type="button"
@@ -945,7 +844,7 @@ export function ModelViewer({
                 className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition-all flex items-center gap-1.5 shadow-md shrink-0"
               >
                 <Camera className="w-3.5 h-3.5 text-white" />
-                <span>View on Wall</span>
+                <span>View in Room</span>
               </button>
               <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
             </>
@@ -1069,36 +968,37 @@ export function ModelViewer({
         </div>
       </div>
 
-      {/* Room & Wall AR Handoff Modal */}
+      {/* Room Camera & Mobile Handoff Modal */}
       {showARModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forma-navy/50 backdrop-blur-sm select-auto">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-forma-lg border border-forma-border space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-forma-accent/10 text-forma-accent mx-auto flex items-center justify-center">
-              <Frame className="w-6 h-6" />
+              <Camera className="w-6 h-6" />
             </div>
 
             <div className="space-y-1">
               <h3 className="text-base font-bold text-forma-text">
-                Preview on Your Wall
+                View in Your Room
               </h3>
               <p className="text-xs text-forma-text-secondary leading-relaxed">
-                See <span className="font-semibold text-forma-text">{productName}</span> on your actual wall—use the live camera right here or scan on your phone.
+                Preview <span className="font-semibold text-forma-text">{productName}</span> live in your room using your camera, or scan the QR code on your phone.
               </p>
             </div>
 
-            {/* Direct Live Wall Camera Button (works on mobile & laptops with webcam) */}
+            {/* Direct Live Room Camera Button (works on mobile & laptops with webcam) */}
             <div className="space-y-2">
               <button
                 type="button"
                 onClick={() => {
                   setShowARModal(false);
+                  setIsLocked(false);
                   setViewMode('camera');
                   setInteractionMode('move');
                 }}
                 className="w-full py-2.5 px-3 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-forma flex items-center justify-center gap-2"
               >
                 <Video className="w-4 h-4" />
-                <span>Open Live Wall Camera</span>
+                <span>Open Live Room Camera</span>
               </button>
 
               {canActivateAR && (
@@ -1115,7 +1015,7 @@ export function ModelViewer({
                   className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-forma-navy text-white hover:bg-forma-navy/90 transition-colors shadow-forma flex items-center justify-center gap-2"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>Launch AR Wall Tracking (WebXR)</span>
+                  <span>Launch AR Tracking (WebXR)</span>
                 </button>
               )}
             </div>
