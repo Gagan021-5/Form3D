@@ -199,19 +199,8 @@ export function UploadPage() {
             </div>
 
             <p className="text-xs text-forma-text-secondary leading-relaxed">
-              Open your phone's camera and scan this code to project <span className="font-semibold text-forma-text">{uploadedProduct.name}</span> directly into your physical room at 1:1 scale:
+              Open <span className="font-semibold text-forma-text">{uploadedProduct.name}</span> directly in WebXR AR on this device:
             </p>
-
-            <div className="p-3 bg-white rounded-xl border border-blue-200 inline-block shadow-sm">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                  `${window.location.origin}/viewer/${uploadedProduct.id}?ar=true`
-                )}`}
-                alt="Scan with phone camera to place in room"
-                className="w-36 h-36 rounded-lg mx-auto"
-                loading="lazy"
-              />
-            </div>
 
             <div className="pt-1">
               <button
@@ -220,7 +209,7 @@ export function UploadPage() {
                 className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 shadow-md flex items-center justify-center gap-2 transition-all"
               >
                 <Camera className="w-4 h-4" />
-                <span>Open AR Camera on This Device</span>
+                <span>Open WebXR AR</span>
               </button>
             </div>
           </div>

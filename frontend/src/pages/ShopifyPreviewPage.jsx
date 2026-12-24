@@ -378,7 +378,7 @@ export function ShopifyPreviewPage() {
             <div className="bg-forma-muted rounded-2xl border border-forma-border p-4 text-[11px] text-forma-text-secondary leading-relaxed space-y-1">
               <p className="font-semibold text-forma-text">3D &amp; Wall Preview:</p>
               <p>
-                Explore 360° depth and relief in 3D, or open View on Your Wall for WebXR/Quick Look AR or room photo placement.
+                Explore 360° depth and relief in 3D, or open View on Your Wall for WebXR AR placement.
               </p>
             </div>
           </div>
@@ -393,11 +393,6 @@ export function ShopifyPreviewPage() {
           usdzUrl={api.getAssetUsdzUrl(assetData)}
           posterUrl={validatedImageUrl}
           productName={sanitizedTitle}
-          arShareUrl={
-            productData?.productId
-              ? `${window.location.origin}/view/${productData.productId}?mode=ar`
-              : null
-          }
         />
       )}
 

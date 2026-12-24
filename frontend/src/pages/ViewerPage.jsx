@@ -629,7 +629,6 @@ export function ViewerPage() {
         dimensions={activeDimensions}
         baseDimensions={baseDimensions}
         selectedFinish={selectedFinish}
-        arShareUrl={`${window.location.origin}/view/${product.id}?mode=ar`}
       />
     </div>
   );

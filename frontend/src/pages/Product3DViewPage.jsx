@@ -182,7 +182,6 @@ export function Product3DViewPage() {
         dimensions={activeDimensions}
         baseDimensions={baseDimensions}
         selectedFinish={selectedFinish}
-        arShareUrl={`${window.location.origin}/view/${product.id}?mode=ar`}
       />
     </div>
   );
