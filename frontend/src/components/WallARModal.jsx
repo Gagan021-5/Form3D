@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Loader2, Ruler, X } from 'lucide-react';
 import {
   applyFrameFinishToModelViewer,
+  clamp,
   computePhysicalScaleVector,
   ensureModelViewerScript,
   formatInchesAndCm,
@@ -35,11 +36,14 @@ export function WallARModal({
   const [arStatus, setArStatus] = useState('idle');
   const [arMessage, setArMessage] = useState(null);
   const [liveBounds, setLiveBounds] = useState(null);
-  const [projectedPx, setProjectedPx] = useState(null);
+  const [zoomFactor, setZoomFactor] = useState(1);
   const [internalSize, setInternalSize] = useState(null);
 
   const viewerRef = useRef(null);
   const autoLaunchedRef = useRef(false);
+  const baselineFovRef = useRef(null);
+  const baselineArPxRef = useRef(null);
+  const isArSessionRef = useRef(false);
 
   const activeSize = selectedSize ?? internalSize ?? sizeVariants?.[0] ?? null;
 
@@ -85,7 +89,10 @@ export function WallARModal({
     setArStatus('idle');
     setArMessage(null);
     setLiveBounds(null);
-    setProjectedPx(null);
+    setZoomFactor(1);
+    baselineFovRef.current = null;
+    baselineArPxRef.current = null;
+    isArSessionRef.current = false;
     onClose();
   };
 
@@ -105,9 +112,11 @@ export function WallARModal({
         applyFrameFinishToModelViewer(viewer, selectedFinish);
       }
       setLiveBounds(measureModelBounds(viewer, activeDimensions));
-      requestAnimationFrame(() => {
-        setProjectedPx(measureProjectedBoxPx(viewer));
-      });
+      const fov = typeof viewer.getFieldOfView === 'function' ? viewer.getFieldOfView() : null;
+      if (fov && fov > 0) {
+        baselineFovRef.current = fov;
+        setZoomFactor(1);
+      }
 
       if (arSupported && !autoLaunchedRef.current) {
         autoLaunchedRef.current = true;
@@ -128,28 +137,43 @@ export function WallARModal({
       const status = event.detail?.status;
       setCanActivateAR(Boolean(viewer.canActivateAR));
       if (status === 'session-started') {
+        isArSessionRef.current = true;
         setArStatus('started');
         setArMessage(null);
         setLiveBounds(measureModelBounds(viewer, activeDimensions));
-      requestAnimationFrame(() => {
-        setProjectedPx(measureProjectedBoxPx(viewer));
-      });
+        baselineArPxRef.current = null;
+        requestAnimationFrame(() => {
+          const px = measureProjectedBoxPx(viewer);
+          if (px?.widthPx) baselineArPxRef.current = px.widthPx;
+        });
       } else if (status === 'failed') {
+        isArSessionRef.current = false;
         setArStatus('failed');
         setArMessage(
           'WebXR AR could not start on this browser. Check camera permissions and ARCore support.'
         );
+      } else if (status === 'not-presenting') {
+        isArSessionRef.current = false;
       }
     };
 
     const onCameraChange = () => {
-      const nextPx = measureProjectedBoxPx(viewer);
-      if (nextPx) {
-        setProjectedPx((prev) =>
-          prev && prev.widthPx === nextPx.widthPx && prev.heightPx === nextPx.heightPx
-            ? prev
-            : nextPx
-        );
+      if (isArSessionRef.current) {
+        const px = measureProjectedBoxPx(viewer);
+        if (px?.widthPx) {
+          if (!baselineArPxRef.current) baselineArPxRef.current = px.widthPx;
+          const nextFactor = Number(
+            clamp(px.widthPx / baselineArPxRef.current, 0.25, 6).toFixed(3)
+          );
+          setZoomFactor((prev) => (Math.abs(prev - nextFactor) > 0.005 ? nextFactor : prev));
+        }
+        return;
+      }
+
+      const fov = typeof viewer.getFieldOfView === 'function' ? viewer.getFieldOfView() : null;
+      if (fov && fov > 0 && baselineFovRef.current) {
+        const nextFactor = Number(clamp(baselineFovRef.current / fov, 0.25, 6).toFixed(3));
+        setZoomFactor((prev) => (Math.abs(prev - nextFactor) > 0.005 ? nextFactor : prev));
       }
     };
 
@@ -269,7 +293,7 @@ export function WallARModal({
               <span slot="ar-button" className="hidden" />
               <LiveDimensionHotspots
                 bounds={liveBounds}
-                projectedPx={projectedPx}
+                zoomFactor={zoomFactor}
                 visible={true}
                 sizeVariants={arStatus === 'started' ? sizeVariants : null}
                 activeSizeId={activeSize?.id}
@@ -294,11 +318,8 @@ export function WallARModal({
           {(formattedDim || liveBounds) && (
             <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-white/85 text-white font-mono text-[11px] font-bold shadow-md">
               <span>
-                ({Math.round(activeDimensions?.widthCm ?? liveBounds?.widthCm)} ×{' '}
-                {Math.round(activeDimensions?.heightCm ?? liveBounds?.heightCm)})
-                {projectedPx?.widthPx && projectedPx?.heightPx
-                  ? ` • ${projectedPx.widthPx} × ${projectedPx.heightPx} px`
-                  : ''}
+                ({Math.round((activeDimensions?.widthCm ?? liveBounds?.widthCm) * zoomFactor)} ×{' '}
+                {Math.round((activeDimensions?.heightCm ?? liveBounds?.heightCm) * zoomFactor)})
               </span>
             </div>
           )}

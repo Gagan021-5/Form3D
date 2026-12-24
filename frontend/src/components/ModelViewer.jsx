@@ -21,7 +21,6 @@ import {
   formatInchesAndCm,
   formatVariantPrice,
   measureModelBounds,
-  measureProjectedBoxPx,
   resolveAbsoluteUrl,
   syncSelectedSizeToStorefront,
   VIEW_PRESETS,
@@ -58,7 +57,8 @@ export function ModelViewer({
   const [activePreset, setActivePreset] = useState('relief');
   const [showBounds, setShowBounds] = useState(true);
   const [liveBounds, setLiveBounds] = useState(null);
-  const [projectedPx, setProjectedPx] = useState(null);
+  const [zoomFactor, setZoomFactor] = useState(1);
+  const baselineFovRef = useRef(null);
 
   // Local fallback variation selection if parent does not control it
   const [internalFinish, setInternalFinish] = useState(null);
@@ -121,19 +121,18 @@ export function ModelViewer({
         applyFrameFinishToModelViewer(viewer, activeFinish);
       }
       setLiveBounds(measureModelBounds(viewer, activeDimensions));
-      requestAnimationFrame(() => {
-        setProjectedPx(measureProjectedBoxPx(viewer));
-      });
+      const fov = typeof viewer.getFieldOfView === 'function' ? viewer.getFieldOfView() : null;
+      if (fov && fov > 0) {
+        baselineFovRef.current = fov;
+        setZoomFactor(1);
+      }
     };
 
     const onCameraChange = () => {
-      const nextPx = measureProjectedBoxPx(viewer);
-      if (nextPx) {
-        setProjectedPx((prev) =>
-          prev && prev.widthPx === nextPx.widthPx && prev.heightPx === nextPx.heightPx
-            ? prev
-            : nextPx
-        );
+      const fov = typeof viewer.getFieldOfView === 'function' ? viewer.getFieldOfView() : null;
+      if (fov && fov > 0 && baselineFovRef.current) {
+        const nextFactor = Number(clamp(baselineFovRef.current / fov, 0.25, 6).toFixed(3));
+        setZoomFactor((prev) => (Math.abs(prev - nextFactor) > 0.005 ? nextFactor : prev));
       }
     };
 
@@ -337,7 +336,7 @@ export function ModelViewer({
             '--min-hotspot-opacity': '1',
           }}
         >
-          <LiveDimensionHotspots bounds={liveBounds} projectedPx={projectedPx} visible={showBounds} />
+          <LiveDimensionHotspots bounds={liveBounds} zoomFactor={zoomFactor} visible={showBounds} />
         </model-viewer>
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -375,11 +374,7 @@ export function ModelViewer({
         {(activeDimensions || liveBounds) && (() => {
           const w = activeDimensions?.widthCm ?? liveBounds?.widthCm;
           const h = activeDimensions?.heightCm ?? liveBounds?.heightCm;
-          const lb = `${Math.round(w)} × ${Math.round(h)}`;
-          const px =
-            projectedPx?.widthPx && projectedPx?.heightPx
-              ? ` • ${projectedPx.widthPx} × ${projectedPx.heightPx} px`
-              : '';
+          const lb = `${Math.round(w * zoomFactor)} × ${Math.round(h * zoomFactor)}`;
           return (
             <button
               type="button"
@@ -392,9 +387,7 @@ export function ModelViewer({
               }`}
             >
               <Ruler className="w-3 h-3" />
-              <span>
-                ({lb}){px}
-              </span>
+              <span>({lb})</span>
             </button>
           );
         })()}
