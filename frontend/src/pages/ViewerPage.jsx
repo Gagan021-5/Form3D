@@ -13,7 +13,10 @@ import {
   Loader2,
   FileBox,
   Tag,
-  Camera,
+  ExternalLink,
+  Copy,
+  Check,
+  Code2,
 } from 'lucide-react';
 
 export function ViewerPage() {
@@ -27,6 +30,7 @@ export function ViewerPage() {
   const [loading, setLoading] = useState(true);
   const [isRestoringModel, setIsRestoringModel] = useState(false);
   const [restoreError, setRestoreError] = useState(null);
+  const [copiedType, setCopiedType] = useState(null);
   const modelFileInputRef = useRef(null);
   const [error, setError] = useState(null);
 
@@ -247,80 +251,90 @@ export function ViewerPage() {
               </button>
             </>
           )}
-          <button
-            onClick={() => {
-              const arBtn = document.querySelector('button[title*="View in Your Room"]');
-              if (arBtn) {
-                arBtn.click();
-              }
-            }}
-            className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-lg shadow-md flex items-center gap-2 transition-all"
-            title="Place in your room using phone camera"
+          <Link
+            to={`/view/${product.id}`}
+            className="px-4 py-2 text-xs font-bold text-white bg-forma-accent hover:bg-forma-accent-hover active:scale-95 rounded-lg shadow-md flex items-center gap-2 transition-all"
+            title="Open dedicated full-screen 3D view for customers"
           >
-            <Camera className="w-4 h-4" />
-            <span>View in Room (AR)</span>
-          </button>
+          <ExternalLink className="w-4 h-4" />
+          <span>Open 3D View</span>
+        </Link>
 
-          <button
-            onClick={handleDownload}
-            className="px-3.5 py-2 text-xs font-medium border border-forma-border text-forma-text hover:bg-forma-muted active:bg-forma-muted/80 rounded-lg flex items-center gap-1.5 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Download GLB</span>
-          </button>
-        </div>
+        <button
+          onClick={handleDownload}
+          className="px-3.5 py-2 text-xs font-medium border border-forma-border text-forma-text hover:bg-forma-muted active:bg-forma-muted/80 rounded-lg flex items-center gap-1.5 transition-colors"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Download GLB</span>
+        </button>
       </div>
+    </div>
 
-      {/* Main 3D Studio & Sidebar Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Left: Interactive 3D Viewer */}
-        <div className="lg:col-span-3 bg-forma-surface rounded-2xl border border-forma-border p-4 card-shadow">
-          <div className="h-[400px] sm:h-[520px] w-full">
-            {restoreError && (
-              <p role="alert" className="mb-2 text-xs text-forma-error">{restoreError}</p>
-            )}
-            <ModelViewer
-              key={asset.id}
-              modelUrl={modelServeUrl}
-              productName={product.name}
-              onDownload={handleDownload}
-              className="h-full"
-            />
-          </div>
-        </div>
+      {/* Main 3D Studio & Sidebar Grid */ }
+  <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+    {/* Left: Interactive 3D Viewer */}
+    <div className="lg:col-span-3 bg-forma-surface rounded-2xl border border-forma-border p-4 card-shadow">
+      <div className="h-[400px] sm:h-[520px] w-full">
+        {restoreError && (
+          <p role="alert" className="mb-2 text-xs text-forma-error">{restoreError}</p>
+        )}
+        <ModelViewer
+          key={asset.id}
+          modelUrl={modelServeUrl}
+          productName={product.name}
+          onDownload={handleDownload}
+          className="h-full"
+        />
+      </div>
+    </div>
 
-        {/* Right: Asset & Source Image Details */}
-        <div className="space-y-6">
-          {/* Card: Mobile AR Placement QR Code */}
-          <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3 text-center">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-forma-text flex items-center gap-1.5">
-                <Camera className="w-3.5 h-3.5 text-blue-600" />
-                <span>Place in Your Room</span>
-              </h3>
-              <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                AR Camera
+    {/* Right: Store Embed Link & Asset Details */}
+    <div className="space-y-6">
+        {/* Card: Qibo.in Dedicated 3D Button Link & Embed */}
+        <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-forma-text flex items-center gap-1.5">
+              <Code2 className="w-3.5 h-3.5 text-forma-accent" />
+              <span>Qibo.in 3D Link</span>
+            </h3>
+              <span className="text-[10px] font-bold text-forma-accent bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                Ready
               </span>
+          </div>
+
+          <p className="text-xs text-forma-text-secondary leading-snug">
+            Link your <span className="font-semibold text-forma-text">View in 3D</span> button on <span className="font-mono text-forma-text">qibo.in</span> directly to this product&apos;s standalone 3D view.
+          </p>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/view/${product.id}`;
+                  navigator.clipboard?.writeText(url);
+                  setCopiedType('link');
+                  setTimeout(() => setCopiedType(null), 2000);
+                }}
+                className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-forma-accent text-white hover:bg-forma-accent-hover transition-colors flex items-center justify-center gap-1.5"
+              >
+                {copiedType === 'link' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedType === 'link' ? 'Copied 3D Link!' : 'Copy 3D View Link'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const iframeCode = `<iframe src="${window.location.origin}/embed/${product.id}" width="100%" height="520" style="border:0;border-radius:16px;" allowfullscreen loading="lazy"></iframe>`;
+                  navigator.clipboard?.writeText(iframeCode);
+                  setCopiedType('embed');
+                  setTimeout(() => setCopiedType(null), 2000);
+                }}
+                className="w-full py-2 px-3 rounded-lg text-xs font-semibold border border-forma-border hover:bg-forma-muted text-forma-text transition-colors flex items-center justify-center gap-1.5"
+              >
+                {copiedType === 'embed' ? <Check className="w-3.5 h-3.5 text-forma-success" /> : <Code2 className="w-3.5 h-3.5" />}
+                <span>{copiedType === 'embed' ? 'Copied Embed Code!' : 'Copy Iframe Embed'}</span>
+              </button>
             </div>
-
-            <p className="text-xs text-forma-text-secondary leading-snug">
-              Point your phone's camera at this QR code to render <span className="font-semibold text-forma-text">{product.name}</span> in your room at 1:1 physical scale.
-            </p>
-
-            <div className="p-2.5 bg-forma-bg rounded-xl border border-forma-border inline-block mx-auto shadow-sm">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                  `${window.location.origin}/viewer/${product.id}?ar=true`
-                )}`}
-                alt="Scan to View in Room"
-                className="w-36 h-36 rounded-lg mx-auto"
-                loading="lazy"
-              />
-            </div>
-
-            <p className="text-[11px] text-forma-text-secondary">
-              Direct AR camera handoff with automatic floor detection.
-            </p>
           </div>
 
           {/* Card: Source Photo or Direct Upload Badge */}
@@ -361,8 +375,8 @@ export function ViewerPage() {
               {product.isDemo
                 ? 'Standard GLB binary mesh with PBR metallic-roughness materials.'
                 : product.sourceImagePath
-                ? 'Generated from this 2D reference photo.'
-                : 'Imported directly as a binary glTF (.glb) model.'}
+                  ? 'Generated from this 2D reference photo.'
+                  : 'Imported directly as a binary glTF (.glb) model.'}
             </p>
           </div>
 
@@ -425,5 +439,5 @@ export function ViewerPage() {
         </div>
       </div>
     </div>
-  );
+    );
 }

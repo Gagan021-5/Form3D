@@ -336,17 +336,15 @@ export function ShopifyPreviewPage() {
 
               {/* Action Buttons */}
               <div className="space-y-2 pt-2">
-                <button
-                  onClick={() => {
-                    const arButton = document.querySelector('button[title*="View in Your Room"]');
-                    if (arButton) arButton.click();
-                    else window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="w-full py-3 rounded-xl font-bold text-xs bg-forma-navy hover:bg-forma-navy/90 text-white transition-all shadow-forma flex items-center justify-center gap-2"
-                >
-                  <Maximize2 className="w-4 h-4 text-forma-accent" />
-                  <span>Place in Your Room</span>
-                </button>
+                {productData?.productId && (
+                  <Link
+                    to={`/view/${productData.productId}${safeReturnUrl ? `?returnUrl=${encodeURIComponent(safeReturnUrl)}` : ''}`}
+                    className="w-full py-3 rounded-xl font-bold text-xs bg-forma-navy hover:bg-forma-navy/90 text-white transition-all shadow-forma flex items-center justify-center gap-2"
+                  >
+                    <Maximize2 className="w-4 h-4 text-forma-accent" />
+                    <span>Open Fullscreen 3D View</span>
+                  </Link>
+                )}
 
                 {safeReturnUrl && (
                   <a
@@ -361,9 +359,9 @@ export function ShopifyPreviewPage() {
             </div>
 
             <div className="bg-forma-muted rounded-2xl border border-forma-border p-4 text-[11px] text-forma-text-secondary leading-relaxed space-y-1">
-              <p className="font-semibold text-forma-text">About Room Placement (AR):</p>
+              <p className="font-semibold text-forma-text">Interactive 3D Product View:</p>
               <p>
-                Mobile devices using Google Chrome on Android or WebXR can instantly project this model onto your floor or table to verify dimensions and fit.
+                Drag to rotate 360°, pinch or scroll to zoom into textures, and two-finger drag to pan across every angle of the artwork.
               </p>
             </div>
           </div>
@@ -401,11 +399,10 @@ export function ShopifyPreviewPage() {
               <div
                 className="h-full bg-forma-accent transition-all duration-500 rounded-full"
                 style={{
-                  width: `${
-                    typeof jobData?.progress === 'number' && jobData.progress > 0
+                  width: `${typeof jobData?.progress === 'number' && jobData.progress > 0
                       ? Math.min(100, Math.max(10, jobData.progress))
                       : 40
-                  }%`,
+                    }%`,
                 }}
               />
             </div>

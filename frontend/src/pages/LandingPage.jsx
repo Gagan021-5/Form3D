@@ -71,10 +71,10 @@ export function LandingPage() {
               </p>
             </div>
             <Link
-              to="/viewer/demo"
+              to="/view/demo"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-forma-accent hover:bg-forma-accent/10 border border-forma-accent/20 transition-colors w-fit"
             >
-              <span>Full Studio View &bull; AR</span>
+              <span>Dedicated 3D View</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

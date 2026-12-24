@@ -5,27 +5,36 @@ import { LandingPage } from './pages/LandingPage.jsx';
 import { UploadPage } from './pages/UploadPage.jsx';
 import { GenerationPage } from './pages/GenerationPage.jsx';
 import { ViewerPage } from './pages/ViewerPage.jsx';
+import { Product3DViewPage } from './pages/Product3DViewPage.jsx';
 import { LibraryPage } from './pages/LibraryPage.jsx';
 import { ShopifyPreviewPage } from './pages/ShopifyPreviewPage.jsx';
+
+function AppShell({ children }) {
+  return (
+    <div className="min-h-screen flex flex-col bg-forma-bg text-forma-text">
+      <Navbar />
+      <main className="flex-1">{children}</main>
+      <Footer />
+    </div>
+  );
+}
 
 export function App() {
   return (
     <BrowserRouter>
-      <div className="min-h-screen flex flex-col bg-forma-bg text-forma-text">
-        <Navbar />
-        <main className="flex-1">
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/upload" element={<UploadPage />} />
-            <Route path="/shopify/preview" element={<ShopifyPreviewPage />} />
-            <Route path="/generations/:id" element={<GenerationPage />} />
-            <Route path="/viewer/:id" element={<ViewerPage />} />
-            <Route path="/library" element={<LibraryPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-        <Footer />
-      </div>
+      <Routes>
+        {/* Dedicated clutter-free 3D product view for qibo.in & embeds */}
+        <Route path="/view/:id" element={<Product3DViewPage />} />
+        <Route path="/embed/:id" element={<Product3DViewPage />} />
+
+        <Route path="/" element={<AppShell><LandingPage /></AppShell>} />
+        <Route path="/upload" element={<AppShell><UploadPage /></AppShell>} />
+        <Route path="/shopify/preview" element={<AppShell><ShopifyPreviewPage /></AppShell>} />
+        <Route path="/generations/:id" element={<AppShell><GenerationPage /></AppShell>} />
+        <Route path="/viewer/:id" element={<AppShell><ViewerPage /></AppShell>} />
+        <Route path="/library" element={<AppShell><LibraryPage /></AppShell>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </BrowserRouter>
   );
 }
