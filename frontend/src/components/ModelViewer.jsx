@@ -363,8 +363,8 @@ export function ModelViewer({
           >
             <Ruler className="w-3 h-3" />
             <span>
-              L {activeDimensions?.widthCm ?? liveBounds?.widthCm} × B{' '}
-              {activeDimensions?.heightCm ?? liveBounds?.heightCm} cm
+              {Math.round(activeDimensions?.widthCm ?? liveBounds?.widthCm)} ×{' '}
+              {Math.round(activeDimensions?.heightCm ?? liveBounds?.heightCm)} cm
             </span>
           </button>
         )}

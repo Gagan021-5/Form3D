@@ -1,12 +1,18 @@
+function formatDim(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '0';
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(1)));
+}
+
 /**
- * Renders object-detection-style 3D bounding corner brackets and live
- * Length (Width) x Breadth (Height) dimension tags inside <model-viewer>.
- * Omits data-normal so hotspots stay 100% visible from every angle in 3D and WebXR AR.
+ * Renders object-detection-style 3D bounding corner brackets and a compact
+ * W x H dimension tag (e.g. "28 × 28 cm") inside <model-viewer>.
  */
 export function LiveDimensionHotspots({ bounds, visible = true }) {
   if (!visible || !bounds?.hotspots) return null;
 
-  const { hotspots, widthCm, heightCm, widthIn, heightIn } = bounds;
+  const { hotspots, widthCm, heightCm } = bounds;
+  const label = `${formatDim(widthCm)} × ${formatDim(heightCm)} cm`;
 
   return (
     <>
@@ -34,17 +40,9 @@ export function LiveDimensionHotspots({ bounds, visible = true }) {
       <div
         slot="hotspot-dim-w"
         data-position={hotspots.widthMid}
-        className="pointer-events-none px-2.5 py-1 rounded-md bg-slate-950/90 border border-emerald-400 text-emerald-300 font-mono text-[11px] font-bold tracking-tight whitespace-nowrap shadow-lg"
+        className="pointer-events-none px-2.5 py-1 rounded-md bg-slate-950/90 border border-emerald-400 text-emerald-300 font-mono text-xs font-bold tracking-tight whitespace-nowrap shadow-lg"
       >
-        L: {widthCm} cm ({widthIn}&quot;)
-      </div>
-
-      <div
-        slot="hotspot-dim-h"
-        data-position={hotspots.heightMid}
-        className="pointer-events-none px-2.5 py-1 rounded-md bg-slate-950/90 border border-emerald-400 text-emerald-300 font-mono text-[11px] font-bold tracking-tight whitespace-nowrap shadow-lg"
-      >
-        B: {heightCm} cm ({heightIn}&quot;)
+        {label}
       </div>
     </>
   );

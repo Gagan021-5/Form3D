@@ -228,9 +228,9 @@ export function WallARModal({
           )}
 
           {liveBounds && (
-            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-emerald-400/80 text-emerald-300 font-mono text-[11px] font-bold shadow-md">
+            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-emerald-400/80 text-emerald-300 font-mono text-xs font-bold shadow-md">
               <span>
-                L {liveBounds.widthCm} cm ({liveBounds.widthIn}&quot;) × B {liveBounds.heightCm} cm ({liveBounds.heightIn}&quot;)
+                {Math.round(liveBounds.widthCm)} × {Math.round(liveBounds.heightCm)} cm
               </span>
             </div>
           )}
