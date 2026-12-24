@@ -120,7 +120,7 @@ export function computePhysicalScaleVector(viewer, activeDimensions, baseDimensi
     const sz =
       activeDimensions.depthCm && baseDimensions.depthCm
         ? activeDimensions.depthCm / baseDimensions.depthCm
-        : (sx + sy) / 2;
+        : 1;
     return `${sx.toFixed(4)} ${sy.toFixed(4)} ${sz.toFixed(4)}`;
   }
 
@@ -133,7 +133,7 @@ export function computePhysicalScaleVector(viewer, activeDimensions, baseDimensi
       const targetD = activeDimensions.depthCm ? activeDimensions.depthCm / 100 : null;
       const sx = targetW / natural.x;
       const sy = targetH / natural.y;
-      const sz = targetD && natural.z > 0 ? targetD / natural.z : (sx + sy) / 2;
+      const sz = targetD && natural.z > 0 ? targetD / natural.z : 1;
       return `${sx.toFixed(4)} ${sy.toFixed(4)} ${sz.toFixed(4)}`;
     }
   } catch {
@@ -141,6 +141,96 @@ export function computePhysicalScaleVector(viewer, activeDimensions, baseDimensi
   }
 
   return '1 1 1';
+}
+
+function formatNum(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '0';
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(1)));
+}
+
+export function formatInchesAndCm(widthCm, heightCm, depthCm = null) {
+  const wCm = Number(widthCm);
+  const hCm = Number(heightCm);
+  const wIn = wCm / 2.54;
+  const hIn = hCm / 2.54;
+  const inchesLabel = `${formatNum(wIn)} × ${formatNum(hIn)} in`;
+  const cmLabel = `${formatNum(wCm)} × ${formatNum(hCm)} cm`;
+  const depthLabel = depthCm ? ` (D: ${formatNum(depthCm)} cm)` : '';
+  return {
+    inchesLabel,
+    cmLabel,
+    fullLabel: `${inchesLabel} • ${cmLabel}${depthLabel}`,
+  };
+}
+
+export function formatVariantPrice(price, currency = '') {
+  if (price === null || price === undefined || price === '') return null;
+  if (typeof price === 'string' && /[^\d.,\s]/.test(price)) return price;
+  const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'INR' ? '₹' : currency || '₹';
+  const num = Number(price);
+  if (!Number.isFinite(num)) return String(price);
+  return `${symbol}${num.toLocaleString()}`;
+}
+
+export function parseShopifyVariantsParam(searchParams) {
+  const raw = searchParams?.get?.('variants');
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const cleaned = parsed
+      .filter((item) => item && Number(item.widthCm) > 0 && Number(item.heightCm) > 0)
+      .slice(0, 12)
+      .map((item, idx) => ({
+        id: String(item.id || item.shopifyVariantId || `variant-${idx + 1}`),
+        label: String(item.label || item.title || `${formatNum(Number(item.widthCm) / 2.54)}×${formatNum(Number(item.heightCm) / 2.54)}"`),
+        widthCm: Number(item.widthCm),
+        heightCm: Number(item.heightCm),
+        depthCm: item.depthCm ? Number(item.depthCm) : null,
+        shopifyVariantId: item.shopifyVariantId ? String(item.shopifyVariantId) : null,
+        price: item.price ?? null,
+        currency: item.currency ? String(item.currency) : null,
+      }));
+    return cleaned.length > 0 ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+export function syncSelectedSizeToStorefront(size) {
+  if (!size || typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    const variantKey = size.shopifyVariantId || size.id;
+    if (variantKey) {
+      url.searchParams.set('variantId', String(variantKey));
+      window.history.replaceState({}, '', url.toString());
+    }
+  } catch {
+    // Ignore history errors
+  }
+
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: 'qibo3d:variant-change',
+          shopifyVariantId: size.shopifyVariantId || null,
+          sizeId: size.id,
+          label: size.label,
+          widthCm: size.widthCm,
+          heightCm: size.heightCm,
+          depthCm: size.depthCm ?? null,
+          price: size.price ?? null,
+          currency: size.currency ?? null,
+        },
+        '*'
+      );
+    }
+  } catch {
+    // Ignore postMessage errors
+  }
 }
 
 export function measureModelBounds(viewer, activeDimensions = null) {

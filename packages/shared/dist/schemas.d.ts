@@ -31,18 +31,27 @@ export declare const sizeVariantSchema: z.ZodObject<{
     widthCm: z.ZodNumber;
     heightCm: z.ZodNumber;
     depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    shopifyVariantId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    price: z.ZodOptional<z.ZodNullable<z.ZodUnion<[z.ZodString, z.ZodNumber]>>>;
+    currency: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }, "strip", z.ZodTypeAny, {
     id: string;
     label: string;
     widthCm: number;
     heightCm: number;
     depthCm?: number | null | undefined;
+    shopifyVariantId?: string | null | undefined;
+    price?: string | number | null | undefined;
+    currency?: string | null | undefined;
 }, {
     id: string;
     label: string;
     widthCm: number;
     heightCm: number;
     depthCm?: number | null | undefined;
+    shopifyVariantId?: string | null | undefined;
+    price?: string | number | null | undefined;
+    currency?: string | null | undefined;
 }>;
 export declare const createProductSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
@@ -78,18 +87,27 @@ export declare const createProductSchema: z.ZodObject<{
         widthCm: z.ZodNumber;
         heightCm: z.ZodNumber;
         depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+        shopifyVariantId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+        price: z.ZodOptional<z.ZodNullable<z.ZodUnion<[z.ZodString, z.ZodNumber]>>>;
+        currency: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     }, "strip", z.ZodTypeAny, {
         id: string;
         label: string;
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }, {
         id: string;
         label: string;
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }>, "many">>>;
 }, "strip", z.ZodTypeAny, {
     name?: string | undefined;
@@ -111,6 +129,9 @@ export declare const createProductSchema: z.ZodObject<{
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }[] | null | undefined;
 }, {
     name?: string | undefined;
@@ -132,6 +153,9 @@ export declare const createProductSchema: z.ZodObject<{
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }[] | null | undefined;
 }>;
 export declare const updateProductSchema: z.ZodObject<{
@@ -168,18 +192,27 @@ export declare const updateProductSchema: z.ZodObject<{
         widthCm: z.ZodNumber;
         heightCm: z.ZodNumber;
         depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+        shopifyVariantId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+        price: z.ZodOptional<z.ZodNullable<z.ZodUnion<[z.ZodString, z.ZodNumber]>>>;
+        currency: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     }, "strip", z.ZodTypeAny, {
         id: string;
         label: string;
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }, {
         id: string;
         label: string;
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }>, "many">>>;
 }, "strip", z.ZodTypeAny, {
     name?: string | undefined;
@@ -201,6 +234,9 @@ export declare const updateProductSchema: z.ZodObject<{
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }[] | null | undefined;
 }, {
     name?: string | undefined;
@@ -222,6 +258,9 @@ export declare const updateProductSchema: z.ZodObject<{
         widthCm: number;
         heightCm: number;
         depthCm?: number | null | undefined;
+        shopifyVariantId?: string | null | undefined;
+        price?: string | number | null | undefined;
+        currency?: string | null | undefined;
     }[] | null | undefined;
 }>;
 export declare const productIdParamSchema: z.ZodObject<{

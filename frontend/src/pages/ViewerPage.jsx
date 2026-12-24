@@ -629,6 +629,9 @@ export function ViewerPage() {
         dimensions={activeDimensions}
         baseDimensions={baseDimensions}
         selectedFinish={selectedFinish}
+        sizeVariants={product.sizeVariants || null}
+        selectedSize={selectedSize}
+        onSelectSize={setSelectedSize}
       />
     </div>
   );

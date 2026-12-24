@@ -18,8 +18,11 @@ import {
   computePhysicalScaleVector,
   DEFAULT_ORBIT,
   ensureModelViewerScript,
+  formatInchesAndCm,
+  formatVariantPrice,
   measureModelBounds,
   resolveAbsoluteUrl,
+  syncSelectedSizeToStorefront,
   VIEW_PRESETS,
 } from '../utils/modelViewerHelpers.js';
 import { LiveDimensionHotspots } from './LiveDimensionHotspots.jsx';
@@ -184,6 +187,7 @@ export function ModelViewer({
   const handleSizePick = (size) => {
     if (onSelectSize) onSelectSize(size);
     else setInternalSize(size);
+    syncSelectedSizeToStorefront(size);
   };
 
   if (loadError || viewerScriptError) {
@@ -350,24 +354,29 @@ export function ModelViewer({
           </span>
         )}
 
-        {(activeDimensions || liveBounds) && (
-          <button
-            type="button"
-            onClick={() => setShowBounds((v) => !v)}
-            title="Toggle real-time Length × Breadth bounding box"
-            className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg backdrop-blur-md border shadow-forma-sm text-[11px] font-mono font-semibold shrink-0 transition-colors ${
-              showBounds
-                ? 'bg-slate-900/90 border-emerald-400 text-emerald-300'
-                : 'bg-white/92 border-forma-border text-forma-text'
-            }`}
-          >
-            <Ruler className="w-3 h-3" />
-            <span>
-              {Math.round(activeDimensions?.widthCm ?? liveBounds?.widthCm)} ×{' '}
-              {Math.round(activeDimensions?.heightCm ?? liveBounds?.heightCm)} cm
-            </span>
-          </button>
-        )}
+        {(activeDimensions || liveBounds) && (() => {
+          const w = activeDimensions?.widthCm ?? liveBounds?.widthCm;
+          const h = activeDimensions?.heightCm ?? liveBounds?.heightCm;
+          const d = activeDimensions?.depthCm ?? liveBounds?.depthCm ?? null;
+          const formatted = formatInchesAndCm(w, h, d);
+          return (
+            <button
+              type="button"
+              onClick={() => setShowBounds((v) => !v)}
+              title="Toggle real-time bounding box"
+              className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg backdrop-blur-md border shadow-forma-sm text-[11px] font-mono font-semibold shrink-0 transition-colors ${
+                showBounds
+                  ? 'bg-slate-900/90 border-emerald-400 text-emerald-300'
+                  : 'bg-white/92 border-forma-border text-forma-text'
+              }`}
+            >
+              <Ruler className="w-3 h-3" />
+              <span>
+                {formatted.inchesLabel} &bull; {formatted.cmLabel}
+              </span>
+            </button>
+          );
+        })()}
       </div>
 
       {/* Frame Finish & Size Variant Bar (when configured on product) */}
@@ -408,18 +417,22 @@ export function ModelViewer({
               <span className="text-[10px] font-semibold text-forma-text-secondary mr-0.5">Size:</span>
               {sizeVariants.map((size) => {
                 const selected = activeSize?.id === size.id;
+                const priceText = formatVariantPrice(size.price, size.currency);
+                const dims = formatInchesAndCm(size.widthCm, size.heightCm, size.depthCm);
                 return (
                   <button
                     key={size.id}
                     type="button"
                     onClick={() => handleSizePick(size)}
+                    title={dims.fullLabel}
                     className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition-all ${
                       selected
                         ? 'border-forma-accent bg-forma-accent/10 text-forma-accent'
                         : 'border-forma-border bg-white text-forma-text hover:bg-forma-muted'
                     }`}
                   >
-                    {size.label}
+                    {size.label} ({dims.inchesLabel})
+                    {priceText ? ` • ${priceText}` : ''}
                   </button>
                 );
               })}

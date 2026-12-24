@@ -3,6 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
 import { WallARModal } from '../components/WallARModal.jsx';
+import { parseShopifyVariantsParam } from '../utils/modelViewerHelpers.js';
 import {
   ArrowLeft,
   Sparkles,
@@ -80,6 +81,9 @@ export function ShopifyPreviewPage() {
   const [jobData, setJobData] = useState(null);
   const [assetData, setAssetData] = useState(null);
   const [showWallAR, setShowWallAR] = useState(() => initialMode === 'ar');
+  const [selectedSize, setSelectedSize] = useState(null);
+  const requestedVariantId = searchParams.get('variantId');
+  const urlVariants = parseShopifyVariantsParam(searchParams);
 
   const pollIntervalRef = useRef(null);
 
@@ -293,6 +297,29 @@ export function ShopifyPreviewPage() {
                 posterUrl={validatedImageUrl}
                 productName={sanitizedTitle}
                 lazyLoad={initialMode !== '3d'}
+                baseDimensions={
+                  productData?.widthCm && productData?.heightCm
+                    ? {
+                        widthCm: productData.widthCm,
+                        heightCm: productData.heightCm,
+                        depthCm: productData.depthCm ?? null,
+                      }
+                    : null
+                }
+                frameFinishes={productData?.frameFinishes || null}
+                sizeVariants={urlVariants?.length ? urlVariants : productData?.sizeVariants || null}
+                selectedSize={
+                  selectedSize ||
+                  (urlVariants?.length ? urlVariants : productData?.sizeVariants)?.find(
+                    (v) =>
+                      requestedVariantId &&
+                      (String(v.shopifyVariantId || '') === requestedVariantId ||
+                        String(v.id) === requestedVariantId)
+                  ) ||
+                  (urlVariants?.length ? urlVariants : productData?.sizeVariants)?.[0] ||
+                  null
+                }
+                onSelectSize={setSelectedSize}
                 onDownload={() => {
                   const link = document.createElement('a');
                   link.href = api.getAssetDownloadUrl(assetData.id);
@@ -393,6 +420,28 @@ export function ShopifyPreviewPage() {
           usdzUrl={api.getAssetUsdzUrl(assetData)}
           posterUrl={validatedImageUrl}
           productName={sanitizedTitle}
+          baseDimensions={
+            productData?.widthCm && productData?.heightCm
+              ? {
+                  widthCm: productData.widthCm,
+                  heightCm: productData.heightCm,
+                  depthCm: productData.depthCm ?? null,
+                }
+              : null
+          }
+          sizeVariants={urlVariants?.length ? urlVariants : productData?.sizeVariants || null}
+          selectedSize={
+            selectedSize ||
+            (urlVariants?.length ? urlVariants : productData?.sizeVariants)?.find(
+              (v) =>
+                requestedVariantId &&
+                (String(v.shopifyVariantId || '') === requestedVariantId ||
+                  String(v.id) === requestedVariantId)
+            ) ||
+            (urlVariants?.length ? urlVariants : productData?.sizeVariants)?.[0] ||
+            null
+          }
+          onSelectSize={setSelectedSize}
         />
       )}
 

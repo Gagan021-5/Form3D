@@ -17,12 +17,13 @@
   assign featured_img = product.featured_image | image_url: width: 1400
   assign direct_uuid = qibo3d_product_id | default: product.metafields.qibo3d.product_id
   assign return_path = request.origin | append: product.url
+  assign active_variant_id = product.selected_or_first_available_variant.id
 
   if direct_uuid != blank
-    assign explore_url = app_base_url | append: '/embed/' | append: direct_uuid | append: '?autoload=1&returnUrl=' | append: return_path | url_encode
-    assign wall_url = app_base_url | append: '/view/' | append: direct_uuid | append: '?mode=ar&returnUrl=' | append: return_path | url_encode
+    assign explore_url = app_base_url | append: '/embed/' | append: direct_uuid | append: '?autoload=1&variantId=' | append: active_variant_id | append: '&returnUrl=' | append: return_path | url_encode
+    assign wall_url = app_base_url | append: '/view/' | append: direct_uuid | append: '?mode=ar&variantId=' | append: active_variant_id | append: '&returnUrl=' | append: return_path | url_encode
   else
-    assign base_shopify = app_base_url | append: '/shopify/preview?productId=' | append: product_id | append: '&title=' | append: product_title | url_encode | append: '&image=' | append: featured_img | url_encode | append: '&returnUrl=' | append: return_path | url_encode
+    assign base_shopify = app_base_url | append: '/shopify/preview?productId=' | append: product_id | append: '&variantId=' | append: active_variant_id | append: '&title=' | append: product_title | url_encode | append: '&image=' | append: featured_img | url_encode | append: '&returnUrl=' | append: return_path | url_encode
     assign explore_url = base_shopify | append: '&mode=3d'
     assign wall_url = base_shopify | append: '&mode=ar'
   endif
@@ -113,6 +114,16 @@
         overlay.appendChild(box);
         document.body.appendChild(overlay);
       };
+
+      window.addEventListener('message', function (event) {
+        var data = event && event.data;
+        if (!data || data.type !== 'qibo3d:variant-change' || !data.shopifyVariantId) return;
+        var input = document.querySelector('form[action*="/cart/add"] [name="id"]');
+        if (input) {
+          input.value = String(data.shopifyVariantId);
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
     })();
   </script>
 {% endif %}

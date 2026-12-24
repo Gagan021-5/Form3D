@@ -1,18 +1,21 @@
-function formatDim(val) {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return '0';
-  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(1)));
-}
+import { formatInchesAndCm, formatVariantPrice } from '../utils/modelViewerHelpers.js';
 
 /**
- * Renders object-detection-style 3D bounding corner brackets and a compact
- * W x H dimension tag (e.g. "28 × 28 cm") inside <model-viewer>.
+ * Renders object-detection-style 3D bounding corner brackets, live
+ * inches + cm measurement tag, and optional in-AR size selector pills
+ * inside <model-viewer> (works in both 3D view and WebXR AR dom-overlay).
  */
-export function LiveDimensionHotspots({ bounds, visible = true }) {
+export function LiveDimensionHotspots({
+  bounds,
+  visible = true,
+  sizeVariants = null,
+  activeSizeId = null,
+  onSelectSize = null,
+}) {
   if (!visible || !bounds?.hotspots) return null;
 
-  const { hotspots, widthCm, heightCm } = bounds;
-  const label = `${formatDim(widthCm)} × ${formatDim(heightCm)} cm`;
+  const { hotspots, widthCm, heightCm, depthCm } = bounds;
+  const { inchesLabel, cmLabel } = formatInchesAndCm(widthCm, heightCm, depthCm);
 
   return (
     <>
@@ -40,9 +43,34 @@ export function LiveDimensionHotspots({ bounds, visible = true }) {
       <div
         slot="hotspot-dim-w"
         data-position={hotspots.widthMid}
-        className="pointer-events-none px-2.5 py-1 rounded-md bg-slate-950/90 border border-emerald-400 text-emerald-300 font-mono text-xs font-bold tracking-tight whitespace-nowrap shadow-lg"
+        className="pointer-events-none flex flex-col items-center gap-1"
       >
-        {label}
+        <div className="px-2.5 py-1 rounded-md bg-slate-950/90 border border-emerald-400 text-emerald-300 font-mono text-[11px] font-bold tracking-tight whitespace-nowrap shadow-lg">
+          {inchesLabel} &bull; {cmLabel}
+        </div>
+        {sizeVariants?.length > 1 && onSelectSize && (
+          <div className="pointer-events-auto flex items-center gap-1 bg-slate-950/90 border border-slate-700 rounded-lg p-1 shadow-lg">
+            {sizeVariants.map((variant) => {
+              const selected = activeSizeId === variant.id;
+              const priceText = formatVariantPrice(variant.price, variant.currency);
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  onClick={() => onSelectSize(variant)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap transition-colors ${
+                    selected
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  {variant.label}
+                  {priceText ? ` (${priceText})` : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </>
   );

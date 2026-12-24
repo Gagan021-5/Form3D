@@ -34,6 +34,9 @@ export interface SizeVariantOption {
   widthCm: number;
   heightCm: number;
   depthCm?: number | null;
+  shopifyVariantId?: string | null;
+  price?: string | number | null;
+  currency?: string | null;
 }
 
 // ─── API Response Types ─────────────────────────────────────────────

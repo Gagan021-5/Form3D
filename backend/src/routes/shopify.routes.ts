@@ -53,6 +53,11 @@ router.post(
             productId: existingProduct.id,
             shopifyProductId,
             title: existingProduct.name,
+            widthCm: existingProduct.widthCm ?? null,
+            heightCm: existingProduct.heightCm ?? null,
+            depthCm: existingProduct.depthCm ?? null,
+            frameFinishes: existingProduct.frameFinishes ?? null,
+            sizeVariants: existingProduct.sizeVariants ?? null,
             imageUrl: existingProduct.sourceImagePath
               ? `/api/v1/images/${existingProduct.sourceImagePath}`
               : imageUrl,

@@ -33,6 +33,9 @@ export const sizeVariantSchema = z.object({
     widthCm: z.number().positive().max(1000),
     heightCm: z.number().positive().max(1000),
     depthCm: z.number().positive().max(500).nullable().optional(),
+    shopifyVariantId: z.string().max(100).nullable().optional(),
+    price: z.union([z.string().max(40), z.number().nonnegative()]).nullable().optional(),
+    currency: z.string().max(12).nullable().optional(),
 });
 const dimensionField = z.number().positive().max(1000).nullable().optional();
 // ─── Zod Schemas ────────────────────────────────────────────────────

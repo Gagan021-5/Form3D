@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Loader2, Ruler, X } from 'lucide-react';
 import {
   applyFrameFinishToModelViewer,
   computePhysicalScaleVector,
   ensureModelViewerScript,
+  formatInchesAndCm,
+  formatVariantPrice,
   measureModelBounds,
   resolveAbsoluteUrl,
+  syncSelectedSizeToStorefront,
 } from '../utils/modelViewerHelpers.js';
 import { LiveDimensionHotspots } from './LiveDimensionHotspots.jsx';
 
@@ -19,6 +22,9 @@ export function WallARModal({
   dimensions = null,
   baseDimensions = null,
   selectedFinish = null,
+  sizeVariants = null,
+  selectedSize = null,
+  onSelectSize = null,
 }) {
   const [viewerReady, setViewerReady] = useState(
     () => typeof customElements !== 'undefined' && Boolean(customElements.get('model-viewer'))
@@ -28,13 +34,37 @@ export function WallARModal({
   const [arStatus, setArStatus] = useState('idle');
   const [arMessage, setArMessage] = useState(null);
   const [liveBounds, setLiveBounds] = useState(null);
+  const [internalSize, setInternalSize] = useState(null);
 
   const viewerRef = useRef(null);
   const autoLaunchedRef = useRef(false);
 
+  const activeSize = selectedSize ?? internalSize ?? sizeVariants?.[0] ?? null;
+
+  const activeDimensions = useMemo(() => {
+    if (activeSize?.widthCm && activeSize?.heightCm) {
+      return {
+        widthCm: activeSize.widthCm,
+        heightCm: activeSize.heightCm,
+        depthCm: activeSize.depthCm ?? baseDimensions?.depthCm ?? dimensions?.depthCm ?? null,
+      };
+    }
+    return dimensions ?? baseDimensions ?? null;
+  }, [activeSize, baseDimensions, dimensions]);
+
   const resolvedGlbUrl = useMemo(() => resolveAbsoluteUrl(modelUrl), [modelUrl]);
   const resolvedUsdzUrl = useMemo(() => resolveAbsoluteUrl(usdzUrl || ''), [usdzUrl]);
-  const hasRealDimensions = Boolean(dimensions?.widthCm && dimensions?.heightCm);
+  const hasRealDimensions = Boolean(activeDimensions?.widthCm && activeDimensions?.heightCm);
+
+  const handleSizePick = useCallback(
+    (size) => {
+      if (!size) return;
+      if (onSelectSize) onSelectSize(size);
+      else setInternalSize(size);
+      syncSelectedSizeToStorefront(size);
+    },
+    [onSelectSize]
+  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -66,12 +96,12 @@ export function WallARModal({
       setCanActivateAR(arSupported);
 
       if (hasRealDimensions) {
-        viewer.scale = computePhysicalScaleVector(viewer, dimensions, baseDimensions);
+        viewer.scale = computePhysicalScaleVector(viewer, activeDimensions, baseDimensions);
       }
       if (selectedFinish) {
         applyFrameFinishToModelViewer(viewer, selectedFinish);
       }
-      setLiveBounds(measureModelBounds(viewer, dimensions));
+      setLiveBounds(measureModelBounds(viewer, activeDimensions));
 
       if (arSupported && !autoLaunchedRef.current) {
         autoLaunchedRef.current = true;
@@ -94,7 +124,7 @@ export function WallARModal({
       if (status === 'session-started') {
         setArStatus('started');
         setArMessage(null);
-        setLiveBounds(measureModelBounds(viewer, dimensions));
+        setLiveBounds(measureModelBounds(viewer, activeDimensions));
       } else if (status === 'failed') {
         setArStatus('failed');
         setArMessage(
@@ -103,29 +133,23 @@ export function WallARModal({
       }
     };
 
-    const onCameraChange = () => {
-      const next = measureModelBounds(viewer, dimensions);
-      if (next) {
-        setLiveBounds((prev) =>
-          prev &&
-          prev.widthCm === next.widthCm &&
-          prev.heightCm === next.heightCm &&
-          prev.depthCm === next.depthCm
-            ? prev
-            : next
-        );
-      }
-    };
-
     viewer.addEventListener('load', onLoad);
     viewer.addEventListener('ar-status', onARStatus);
-    viewer.addEventListener('camera-change', onCameraChange);
     return () => {
       viewer.removeEventListener('load', onLoad);
       viewer.removeEventListener('ar-status', onARStatus);
-      viewer.removeEventListener('camera-change', onCameraChange);
     };
-  }, [isOpen, viewerReady, dimensions, baseDimensions, hasRealDimensions, selectedFinish]);
+  }, [isOpen, viewerReady, activeDimensions, baseDimensions, hasRealDimensions, selectedFinish]);
+
+  // Update physical scale in-place without unmounting or breaking the WebXR wall anchor
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!isOpen || !modelLoaded || !viewer) return;
+    if (hasRealDimensions) {
+      viewer.scale = computePhysicalScaleVector(viewer, activeDimensions, baseDimensions);
+    }
+    setLiveBounds(measureModelBounds(viewer, activeDimensions));
+  }, [isOpen, modelLoaded, activeDimensions, baseDimensions, hasRealDimensions]);
 
   const handleLaunchWebXR = () => {
     const viewer = viewerRef.current;
@@ -151,6 +175,18 @@ export function WallARModal({
 
   if (!isOpen) return null;
 
+  const formattedDim = hasRealDimensions
+    ? formatInchesAndCm(
+        activeDimensions.widthCm,
+        activeDimensions.heightCm,
+        activeDimensions.depthCm
+      )
+    : liveBounds
+      ? formatInchesAndCm(liveBounds.widthCm, liveBounds.heightCm, liveBounds.depthCm)
+      : null;
+
+  const activePrice = formatVariantPrice(activeSize?.price, activeSize?.currency);
+
   return (
     <div
       role="dialog"
@@ -158,24 +194,23 @@ export function WallARModal({
       aria-label={`View ${productName} in Room (WebXR AR)`}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/65 backdrop-blur-sm"
     >
-      <div className="w-full max-w-xl rounded-2xl bg-white border border-forma-border shadow-forma-lg overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-xl rounded-2xl bg-white border border-forma-border shadow-forma-lg overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-forma-border">
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-forma-text">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-forma-text truncate">
               View in Room (WebXR)
             </h2>
-            <p className="text-[11px] text-forma-text-secondary">
+            <p className="text-[11px] text-forma-text-secondary truncate">
               {productName}
-              {hasRealDimensions
-                ? ` • ${dimensions.widthCm} × ${dimensions.heightCm}${dimensions.depthCm ? ` × ${dimensions.depthCm}` : ''} cm`
-                : ''}
+              {formattedDim ? ` • ${formattedDim.fullLabel}` : ''}
+              {activePrice ? ` • ${activePrice}` : ''}
             </p>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="p-1.5 rounded-lg text-forma-text-secondary hover:text-forma-text hover:bg-forma-muted"
+            className="p-1.5 rounded-lg text-forma-text-secondary hover:text-forma-text hover:bg-forma-muted shrink-0"
             aria-label="Close WebXR AR"
           >
             <X className="w-4 h-4" />
@@ -183,7 +218,7 @@ export function WallARModal({
         </div>
 
         {/* GLB WebXR Stage */}
-        <div className="relative h-[320px] sm:h-[380px] bg-slate-100 overflow-hidden">
+        <div className="relative h-[300px] sm:h-[360px] bg-slate-100 overflow-hidden">
           {viewerReady ? (
             <model-viewer
               ref={viewerRef}
@@ -210,7 +245,13 @@ export function WallARModal({
               }}
             >
               <span slot="ar-button" className="hidden" />
-              <LiveDimensionHotspots bounds={liveBounds} visible={true} />
+              <LiveDimensionHotspots
+                bounds={liveBounds}
+                visible={true}
+                sizeVariants={arStatus === 'started' ? sizeVariants : null}
+                activeSizeId={activeSize?.id}
+                onSelectSize={handleSizePick}
+              />
             </model-viewer>
           ) : (
             <div className="h-full flex items-center justify-center">
@@ -227,28 +268,79 @@ export function WallARModal({
             </div>
           )}
 
-          {liveBounds && (
-            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-emerald-400/80 text-emerald-300 font-mono text-xs font-bold shadow-md">
+          {formattedDim && (
+            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-emerald-400/80 text-emerald-300 font-mono text-[11px] font-bold shadow-md">
               <span>
-                {Math.round(liveBounds.widthCm)} × {Math.round(liveBounds.heightCm)} cm
+                {formattedDim.inchesLabel} &bull; {formattedDim.cmLabel}
               </span>
             </div>
           )}
         </div>
 
-        {/* WebXR Launch Action */}
-        <div className="p-4 sm:p-5 space-y-3">
+        {/* True-to-Scale Size Selector & WebXR Launch */}
+        <div className="p-4 sm:p-5 space-y-3 overflow-y-auto">
           {arMessage && (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-medium text-amber-900">
               {arMessage}
             </div>
           )}
 
-          {hasRealDimensions && (
+          {sizeVariants?.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-forma-text flex items-center gap-1.5">
+                  <Ruler className="w-3.5 h-3.5 text-forma-accent" />
+                  <span>Select Physical Size (True-to-Scale)</span>
+                </span>
+                {activePrice && (
+                  <span className="font-bold text-forma-accent">{activePrice}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {sizeVariants.map((variant) => {
+                  const selected = activeSize?.id === variant.id;
+                  const dims = formatInchesAndCm(
+                    variant.widthCm,
+                    variant.heightCm,
+                    variant.depthCm
+                  );
+                  const priceText = formatVariantPrice(variant.price, variant.currency);
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      onClick={() => handleSizePick(variant)}
+                      className={`text-left px-2.5 py-2 rounded-xl border transition-all ${
+                        selected
+                          ? 'border-blue-600 bg-blue-50/80 ring-1 ring-blue-600/30'
+                          : 'border-forma-border bg-white hover:bg-forma-muted'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-forma-text truncate">
+                          {variant.label}
+                        </span>
+                        {priceText && (
+                          <span className="text-[10px] font-semibold text-blue-700 shrink-0">
+                            {priceText}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] font-mono text-forma-text-secondary mt-0.5 truncate">
+                        {dims.inchesLabel} &bull; {dims.cmLabel}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {hasRealDimensions && !sizeVariants?.length && (
             <div className="flex items-center gap-2 text-[11px] text-forma-text-secondary bg-forma-muted px-3 py-2 rounded-lg">
               <Ruler className="w-3.5 h-3.5 text-forma-accent shrink-0" />
               <span>
-                Real-world scale locked to <strong>{dimensions.widthCm} × {dimensions.heightCm} cm</strong>.
+                Locked physical size: <strong>{formattedDim?.fullLabel}</strong>
               </span>
             </div>
           )}

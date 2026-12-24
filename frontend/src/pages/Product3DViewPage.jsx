@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
 import { WallARModal } from '../components/WallARModal.jsx';
+import { parseShopifyVariantsParam } from '../utils/modelViewerHelpers.js';
 import { AlertCircle, ArrowLeft, Camera, Loader2, ShoppingBag } from 'lucide-react';
 
 function getSafeReturnUrl(rawUrl) {
@@ -24,6 +25,12 @@ export function Product3DViewPage() {
   const safeReturnUrl = getSafeReturnUrl(searchParams.get('returnUrl'));
   const startInAR = searchParams.get('mode') === 'ar' || searchParams.get('ar') === 'true';
   const autoload = searchParams.get('autoload') !== '0';
+  const requestedVariantId = searchParams.get('variantId');
+  const rawVariantsParam = searchParams.get('variants');
+  const urlVariants = useMemo(() => {
+    if (!rawVariantsParam) return null;
+    return parseShopifyVariantsParam(new URLSearchParams({ variants: rawVariantsParam }));
+  }, [rawVariantsParam]);
 
   const [product, setProduct] = useState(() =>
     id === 'demo' ? { id: 'demo', name: 'Contemporary Armchair', isDemo: true } : null
@@ -44,8 +51,16 @@ export function Product3DViewPage() {
         const data = await api.getProduct(id);
         if (cancelled) return;
         setProduct(data);
+        const variants = urlVariants?.length ? urlVariants : data.sizeVariants;
         setSelectedFinish(data.frameFinishes?.[0] || null);
-        setSelectedSize(data.sizeVariants?.[0] || null);
+        const matchedSize = requestedVariantId
+          ? variants?.find(
+              (v) =>
+                String(v.shopifyVariantId || '') === requestedVariantId ||
+                String(v.id) === requestedVariantId
+            )
+          : null;
+        setSelectedSize(matchedSize || variants?.[0] || null);
         if (data.assets && data.assets.length > 0) {
           setAsset(data.assets[0]);
         } else {
@@ -64,7 +79,7 @@ export function Product3DViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, requestedVariantId, urlVariants]);
 
   if (loading) {
     return (
@@ -162,7 +177,7 @@ export function Product3DViewPage() {
           lazyLoad={!autoload}
           baseDimensions={baseDimensions}
           frameFinishes={product.frameFinishes || null}
-          sizeVariants={product.sizeVariants || null}
+          sizeVariants={urlVariants?.length ? urlVariants : product.sizeVariants || null}
           selectedFinish={selectedFinish}
           selectedSize={selectedSize}
           onSelectFinish={setSelectedFinish}
@@ -182,6 +197,9 @@ export function Product3DViewPage() {
         dimensions={activeDimensions}
         baseDimensions={baseDimensions}
         selectedFinish={selectedFinish}
+        sizeVariants={urlVariants?.length ? urlVariants : product.sizeVariants || null}
+        selectedSize={selectedSize}
+        onSelectSize={setSelectedSize}
       />
     </div>
   );
