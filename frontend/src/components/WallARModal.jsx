@@ -4,8 +4,10 @@ import {
   applyFrameFinishToModelViewer,
   computePhysicalScaleVector,
   ensureModelViewerScript,
+  measureModelBounds,
   resolveAbsoluteUrl,
 } from '../utils/modelViewerHelpers.js';
+import { LiveDimensionHotspots } from './LiveDimensionHotspots.jsx';
 
 export function WallARModal({
   isOpen,
@@ -25,6 +27,7 @@ export function WallARModal({
   const [canActivateAR, setCanActivateAR] = useState(false);
   const [arStatus, setArStatus] = useState('idle');
   const [arMessage, setArMessage] = useState(null);
+  const [liveBounds, setLiveBounds] = useState(null);
 
   const viewerRef = useRef(null);
   const autoLaunchedRef = useRef(false);
@@ -49,6 +52,7 @@ export function WallARModal({
     setModelLoaded(false);
     setArStatus('idle');
     setArMessage(null);
+    setLiveBounds(null);
     onClose();
   };
 
@@ -67,6 +71,7 @@ export function WallARModal({
       if (selectedFinish) {
         applyFrameFinishToModelViewer(viewer, selectedFinish);
       }
+      setLiveBounds(measureModelBounds(viewer, dimensions));
 
       if (arSupported && !autoLaunchedRef.current) {
         autoLaunchedRef.current = true;
@@ -187,6 +192,7 @@ export function WallARModal({
               }}
             >
               <span slot="ar-button" className="hidden" />
+              <LiveDimensionHotspots bounds={liveBounds} visible={true} />
             </model-viewer>
           ) : (
             <div className="h-full flex items-center justify-center">
@@ -200,6 +206,14 @@ export function WallARModal({
                 <Loader2 className="w-4 h-4 animate-spin text-forma-accent" />
                 <span>Loading GLB for WebXR…</span>
               </div>
+            </div>
+          )}
+
+          {liveBounds && (
+            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-emerald-400/80 text-emerald-300 font-mono text-[11px] font-bold shadow-md">
+              <span>
+                L {liveBounds.widthCm} cm ({liveBounds.widthIn}&quot;) × B {liveBounds.heightCm} cm ({liveBounds.heightIn}&quot;)
+              </span>
             </div>
           )}
         </div>

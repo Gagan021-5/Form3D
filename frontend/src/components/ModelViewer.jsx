@@ -18,9 +18,11 @@ import {
   computePhysicalScaleVector,
   DEFAULT_ORBIT,
   ensureModelViewerScript,
+  measureModelBounds,
   resolveAbsoluteUrl,
   VIEW_PRESETS,
 } from '../utils/modelViewerHelpers.js';
+import { LiveDimensionHotspots } from './LiveDimensionHotspots.jsx';
 
 export function ModelViewer({
   modelUrl,
@@ -50,6 +52,8 @@ export function ModelViewer({
   const [autoRotate, setAutoRotate] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activePreset, setActivePreset] = useState('relief');
+  const [showBounds, setShowBounds] = useState(true);
+  const [liveBounds, setLiveBounds] = useState(null);
 
   // Local fallback variation selection if parent does not control it
   const [internalFinish, setInternalFinish] = useState(null);
@@ -111,6 +115,7 @@ export function ModelViewer({
       if (activeFinish) {
         applyFrameFinishToModelViewer(viewer, activeFinish);
       }
+      setLiveBounds(measureModelBounds(viewer, activeDimensions));
     };
 
     const onError = () => {
@@ -139,6 +144,7 @@ export function ModelViewer({
       viewer.scale = computePhysicalScaleVector(viewer, activeDimensions, baseDimensions);
       viewer.updateFraming?.();
     }
+    setLiveBounds(measureModelBounds(viewer, activeDimensions));
   }, [modelLoaded, activeFinish, activeDimensions, baseDimensions]);
 
   const setCameraPreset = useCallback((preset) => {
@@ -307,7 +313,9 @@ export function ModelViewer({
             backgroundColor: 'transparent',
             '--poster-color': 'transparent',
           }}
-        />
+        >
+          <LiveDimensionHotspots bounds={liveBounds} visible={showBounds} />
+        </model-viewer>
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <Loader2 className="w-8 h-8 text-forma-accent animate-spin mb-2" />
@@ -341,14 +349,23 @@ export function ModelViewer({
           </span>
         )}
 
-        {activeDimensions && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/92 backdrop-blur-md border border-forma-border shadow-forma-sm text-[11px] font-mono font-semibold text-forma-text shrink-0">
-            <Ruler className="w-3 h-3 text-forma-accent" />
+        {(activeDimensions || liveBounds) && (
+          <button
+            type="button"
+            onClick={() => setShowBounds((v) => !v)}
+            title="Toggle real-time Length × Breadth bounding box"
+            className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg backdrop-blur-md border shadow-forma-sm text-[11px] font-mono font-semibold shrink-0 transition-colors ${
+              showBounds
+                ? 'bg-slate-900/90 border-emerald-400 text-emerald-300'
+                : 'bg-white/92 border-forma-border text-forma-text'
+            }`}
+          >
+            <Ruler className="w-3 h-3" />
             <span>
-              {activeDimensions.widthCm} × {activeDimensions.heightCm}
-              {activeDimensions.depthCm ? ` × ${activeDimensions.depthCm}` : ''} cm
+              L {activeDimensions?.widthCm ?? liveBounds?.widthCm} × B{' '}
+              {activeDimensions?.heightCm ?? liveBounds?.heightCm} cm
             </span>
-          </span>
+          </button>
         )}
       </div>
 

@@ -142,3 +142,54 @@ export function computePhysicalScaleVector(viewer, activeDimensions, baseDimensi
 
   return '1 1 1';
 }
+
+export function measureModelBounds(viewer, activeDimensions = null) {
+  if (!viewer || typeof viewer.getDimensions !== 'function') return null;
+
+  try {
+    const dims = viewer.getDimensions();
+    if (!dims || !(dims.x > 0) || !(dims.y > 0)) return null;
+
+    const center =
+      typeof viewer.getBoundingBoxCenter === 'function'
+        ? viewer.getBoundingBoxCenter()
+        : { x: 0, y: 0, z: 0 };
+
+    const scaleParts = String(viewer.scale || '1 1 1')
+      .trim()
+      .split(/\s+/)
+      .map(Number);
+    const sx = Number.isFinite(scaleParts[0]) && scaleParts[0] > 0 ? scaleParts[0] : 1;
+    const sy = Number.isFinite(scaleParts[1]) && scaleParts[1] > 0 ? scaleParts[1] : 1;
+    const sz = Number.isFinite(scaleParts[2]) && scaleParts[2] > 0 ? scaleParts[2] : 1;
+
+    const cx = (center?.x || 0) / sx;
+    const cy = (center?.y || 0) / sy;
+    const cz = (center?.z || 0) / sz;
+    const hx = dims.x / 2 / sx;
+    const hy = dims.y / 2 / sy;
+    const hz = dims.z / 2 / sz;
+
+    const widthCm = Number((activeDimensions?.widthCm ?? dims.x * 100).toFixed(1));
+    const heightCm = Number((activeDimensions?.heightCm ?? dims.y * 100).toFixed(1));
+    const depthCm = Number((activeDimensions?.depthCm ?? dims.z * 100).toFixed(1));
+
+    return {
+      widthCm,
+      heightCm,
+      depthCm,
+      widthIn: Number((widthCm / 2.54).toFixed(1)),
+      heightIn: Number((heightCm / 2.54).toFixed(1)),
+      hotspots: {
+        tl: `${(cx - hx).toFixed(4)}m ${(cy + hy).toFixed(4)}m ${(cz + hz).toFixed(4)}m`,
+        tr: `${(cx + hx).toFixed(4)}m ${(cy + hy).toFixed(4)}m ${(cz + hz).toFixed(4)}m`,
+        bl: `${(cx - hx).toFixed(4)}m ${(cy - hy).toFixed(4)}m ${(cz + hz).toFixed(4)}m`,
+        br: `${(cx + hx).toFixed(4)}m ${(cy - hy).toFixed(4)}m ${(cz + hz).toFixed(4)}m`,
+        widthMid: `${cx.toFixed(4)}m ${(cy - hy).toFixed(4)}m ${(cz + hz).toFixed(4)}m`,
+        heightMid: `${(cx + hx).toFixed(4)}m ${cy.toFixed(4)}m ${(cz + hz).toFixed(4)}m`,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
