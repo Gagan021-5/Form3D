@@ -9,6 +9,8 @@ import {
   Download,
   Loader2,
   Camera,
+  Ruler,
+  X,
 } from 'lucide-react';
 
 const MODEL_VIEWER_CDN = 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js';
@@ -39,8 +41,22 @@ export function ModelViewer({
   const [arStatus, setArStatus] = useState('idle');
   const [copiedLink, setCopiedLink] = useState(false);
 
+  // Real-time Length x Breadth & customer screen perspective state
+  const [unit, setUnit] = useState('cm'); // 'cm' | 'in'
+  const [showDimensionsPanel, setShowDimensionsPanel] = useState(false);
+  const [baseDims, setBaseDims] = useState(null); // { x, y, z } in meters
+  const [modelScale, setModelScale] = useState({ x: 1, y: 1, z: 1 });
+  const [perspective, setPerspective] = useState({
+    distanceM: 0,
+    screenW: 0,
+    screenH: 0,
+    coveragePct: 0,
+  });
+
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
+  const baseDimsRef = useRef(null);
+  const modelScaleRef = useRef({ x: 1, y: 1, z: 1 });
 
   const resolvedModelUrl = useMemo(() => {
     if (!modelUrl) return '';
@@ -89,7 +105,44 @@ export function ModelViewer({
     setLoadProgress(0);
     setLoadError(null);
     setArStatus('idle');
+    setBaseDims(null);
+    baseDimsRef.current = null;
+    const resetScale = { x: 1, y: 1, z: 1 };
+    setModelScale(resetScale);
+    modelScaleRef.current = resetScale;
   }, [resolvedModelUrl]);
+
+  const updatePerspectiveMetrics = useCallback(() => {
+    const viewer = viewerRef.current;
+    const base = baseDimsRef.current;
+    if (!viewer || !base) return;
+
+    try {
+      const orbit = viewer.getCameraOrbit();
+      const fovDeg = viewer.getFieldOfView() || 35;
+      const clientH = Math.max(1, viewer.clientHeight);
+      const clientW = Math.max(1, viewer.clientWidth);
+      const dist = Math.max(0.05, orbit?.radius || 1);
+      const visibleHeightM = 2 * dist * Math.tan((fovDeg * Math.PI) / 360);
+      const pxPerMeter = clientH / Math.max(0.01, visibleHeightM);
+
+      const s = modelScaleRef.current;
+      const realW = base.x * s.x;
+      const realH = base.y * s.y;
+      const screenW = Math.round(realW * pxPerMeter);
+      const screenH = Math.round(realH * pxPerMeter);
+      const coveragePct = Math.min(100, Math.round((screenW / clientW) * 100));
+
+      setPerspective({
+        distanceM: dist,
+        screenW,
+        screenH,
+        coveragePct,
+      });
+    } catch {
+      // Ignore if camera metrics are not ready
+    }
+  }, []);
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -106,6 +159,21 @@ export function ModelViewer({
       setModelLoaded(true);
       setLoadProgress(1);
       setLoadError(null);
+      try {
+        const dims = viewer.getDimensions();
+        if (dims && Number.isFinite(dims.x)) {
+          const captured = { x: dims.x, y: dims.y, z: dims.z };
+          baseDimsRef.current = captured;
+          setBaseDims(captured);
+          updatePerspectiveMetrics();
+        }
+      } catch {
+        // Ignore non-fatal dimension read error
+      }
+    };
+
+    const onCameraChange = () => {
+      updatePerspectiveMetrics();
     };
 
     const onError = () => {
@@ -126,16 +194,18 @@ export function ModelViewer({
 
     viewer.addEventListener('progress', onProgress);
     viewer.addEventListener('load', onLoad);
+    viewer.addEventListener('camera-change', onCameraChange);
     viewer.addEventListener('error', onError);
     viewer.addEventListener('ar-status', onARStatus);
 
     return () => {
       viewer.removeEventListener('progress', onProgress);
       viewer.removeEventListener('load', onLoad);
+      viewer.removeEventListener('camera-change', onCameraChange);
       viewer.removeEventListener('error', onError);
       viewer.removeEventListener('ar-status', onARStatus);
     };
-  }, [viewerReady, resolvedModelUrl]);
+  }, [viewerReady, resolvedModelUrl, updatePerspectiveMetrics]);
 
   // If opened with ?ar=true (e.g. from QR scan), show 1-tap AR launch prompt
   useEffect(() => {
@@ -145,6 +215,40 @@ export function ModelViewer({
       setShowARModal(true);
     }
   }, [resolvedModelUrl, enableAR]);
+
+  const applyModelScale = useCallback((nextScale) => {
+    const clamped = {
+      x: clamp(nextScale.x, 0.05, 20),
+      y: clamp(nextScale.y, 0.05, 20),
+      z: clamp(nextScale.z, 0.05, 20),
+    };
+    modelScaleRef.current = clamped;
+    setModelScale(clamped);
+    const viewer = viewerRef.current;
+    if (viewer) {
+      viewer.scale = `${clamped.x.toFixed(4)} ${clamped.y.toFixed(4)} ${clamped.z.toFixed(4)}`;
+      viewer.updateFraming?.();
+    }
+    updatePerspectiveMetrics();
+  }, [updatePerspectiveMetrics]);
+
+  const setTargetLengthBreadth = useCallback((axis, valueInUnit) => {
+    const base = baseDimsRef.current;
+    if (!base || !Number.isFinite(valueInUnit) || valueInUnit <= 0) return;
+    const meters = unit === 'in' ? valueInUnit * 0.0254 : valueInUnit / 100;
+    const baseAxis = axis === 'x' ? base.x : base.y;
+    if (baseAxis <= 0) return;
+    const ratio = meters / baseAxis;
+    applyModelScale({
+      ...modelScaleRef.current,
+      [axis]: ratio,
+    });
+  }, [unit, applyModelScale]);
+
+  const formatDim = useCallback((meters) => {
+    if (!Number.isFinite(meters)) return '—';
+    return unit === 'in' ? `${(meters / 0.0254).toFixed(1)}"` : `${(meters * 100).toFixed(1)} cm`;
+  }, [unit]);
 
   const resetView = useCallback(() => {
     const viewer = viewerRef.current;
@@ -299,12 +403,124 @@ export function ModelViewer({
         </div>
       )}
 
-      {/* Top Hint */}
+      {/* Top Hint & Real-Time Length x Breadth Badge */}
       <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none">
-        <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[90%]">
+        <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[60%]">
           3D View &bull; Drag to rotate &bull; Pinch / scroll to zoom
         </span>
+
+        {baseDims && (
+          <button
+            type="button"
+            onClick={() => setUnit((u) => (u === 'cm' ? 'in' : 'cm'))}
+            title="Click to switch cm / inches"
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/92 backdrop-blur-md border border-forma-border shadow-forma-sm text-[11px] font-semibold text-forma-text hover:border-forma-accent transition-colors shrink-0"
+          >
+            <Ruler className="w-3 h-3 text-forma-accent" />
+            <span className="font-mono">
+              {formatDim(baseDims.x * modelScale.x)} &times; {formatDim(baseDims.y * modelScale.y)}
+            </span>
+          </button>
+        )}
       </div>
+
+      {/* Real-Time Length x Breadth & Customer Screen Perspective Panel */}
+      {showDimensionsPanel && baseDims && (
+        <div className="absolute top-12 right-3 z-20 w-72 max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/95 backdrop-blur-md border border-forma-border shadow-forma-lg p-3.5 space-y-3 text-xs select-auto">
+          <div className="flex items-center justify-between border-b border-forma-border pb-2">
+            <span className="font-bold text-forma-text flex items-center gap-1.5">
+              <Ruler className="w-3.5 h-3.5 text-forma-accent" />
+              <span>Frame Size &amp; Perspective</span>
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setUnit((u) => (u === 'cm' ? 'in' : 'cm'))}
+                className="px-2 py-0.5 rounded-md border border-forma-border text-[10px] font-bold uppercase text-forma-accent hover:bg-forma-muted"
+              >
+                {unit}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDimensionsPanel(false)}
+                className="p-1 rounded-lg text-forma-text-secondary hover:text-forma-text hover:bg-forma-muted"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Live Customer Screen Perspective */}
+          <div className="rounded-xl bg-forma-muted/80 border border-forma-border p-2.5 space-y-1.5 text-[11px]">
+            <div className="flex justify-between">
+              <span className="text-forma-text-secondary">On Screen Size:</span>
+              <span className="font-mono font-semibold text-forma-text">
+                {perspective.screenW} &times; {perspective.screenH} px ({perspective.coveragePct}% view)
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-forma-text-secondary">Viewing Distance:</span>
+              <span className="font-mono font-semibold text-forma-text">
+                {perspective.distanceM.toFixed(2)} m ({(perspective.distanceM * 3.28084).toFixed(1)} ft)
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-forma-text-secondary">Relief Depth:</span>
+              <span className="font-mono font-semibold text-forma-text">
+                {formatDim(baseDims.z * modelScale.z)}
+              </span>
+            </div>
+          </div>
+
+          {/* Adjustable Length (Width) & Breadth (Height) */}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1">
+              <span className="text-[11px] font-semibold text-forma-text-secondary block">
+                Length ({unit})
+              </span>
+              <input
+                type="number"
+                min="1"
+                step="0.5"
+                value={Number(
+                  (unit === 'in'
+                    ? (baseDims.x * modelScale.x) / 0.0254
+                    : baseDims.x * modelScale.x * 100
+                  ).toFixed(1)
+                )}
+                onChange={(e) => setTargetLengthBreadth('x', parseFloat(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-forma-border bg-white font-mono text-xs text-forma-text focus:outline-none focus:ring-1 focus:ring-forma-accent"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[11px] font-semibold text-forma-text-secondary block">
+                Breadth ({unit})
+              </span>
+              <input
+                type="number"
+                min="1"
+                step="0.5"
+                value={Number(
+                  (unit === 'in'
+                    ? (baseDims.y * modelScale.y) / 0.0254
+                    : baseDims.y * modelScale.y * 100
+                  ).toFixed(1)
+                )}
+                onChange={(e) => setTargetLengthBreadth('y', parseFloat(e.target.value))}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-forma-border bg-white font-mono text-xs text-forma-text focus:outline-none focus:ring-1 focus:ring-forma-accent"
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => applyModelScale({ x: 1, y: 1, z: 1 })}
+            className="w-full py-1.5 px-2 rounded-lg border border-forma-border hover:bg-forma-muted text-[11px] font-semibold text-forma-text"
+          >
+            Reset Original Size
+          </button>
+        </div>
+      )}
 
       {/* AR Status / Error Banner */}
       {arStatus === 'failed' && (
@@ -332,6 +548,19 @@ export function ModelViewer({
               <div className="w-[1px] h-5 bg-forma-border mx-0.5 shrink-0" />
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowDimensionsPanel((v) => !v)}
+            title="Live Length x Breadth & Screen Perspective"
+            className={`p-2 sm:p-1.5 rounded-xl transition-colors shrink-0 ${
+              showDimensionsPanel
+                ? 'text-forma-accent bg-forma-accent/10'
+                : 'text-forma-text hover:text-forma-accent hover:bg-forma-muted'
+            }`}
+          >
+            <Ruler className="w-4 h-4" />
+          </button>
 
           <button
             type="button"
