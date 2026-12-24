@@ -312,6 +312,7 @@ export function ModelViewer({
             minHeight: 'inherit',
             backgroundColor: 'transparent',
             '--poster-color': 'transparent',
+            '--min-hotspot-opacity': '1',
           }}
         >
           <LiveDimensionHotspots bounds={liveBounds} visible={showBounds} />

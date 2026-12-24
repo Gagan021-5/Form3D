@@ -94,6 +94,7 @@ export function WallARModal({
       if (status === 'session-started') {
         setArStatus('started');
         setArMessage(null);
+        setLiveBounds(measureModelBounds(viewer, dimensions));
       } else if (status === 'failed') {
         setArStatus('failed');
         setArMessage(
@@ -102,11 +103,27 @@ export function WallARModal({
       }
     };
 
+    const onCameraChange = () => {
+      const next = measureModelBounds(viewer, dimensions);
+      if (next) {
+        setLiveBounds((prev) =>
+          prev &&
+          prev.widthCm === next.widthCm &&
+          prev.heightCm === next.heightCm &&
+          prev.depthCm === next.depthCm
+            ? prev
+            : next
+        );
+      }
+    };
+
     viewer.addEventListener('load', onLoad);
     viewer.addEventListener('ar-status', onARStatus);
+    viewer.addEventListener('camera-change', onCameraChange);
     return () => {
       viewer.removeEventListener('load', onLoad);
       viewer.removeEventListener('ar-status', onARStatus);
+      viewer.removeEventListener('camera-change', onCameraChange);
     };
   }, [isOpen, viewerReady, dimensions, baseDimensions, hasRealDimensions, selectedFinish]);
 
@@ -180,7 +197,7 @@ export function WallARModal({
               tone-mapping="commerce"
               shadow-intensity="0.6"
               ar
-              ar-modes="webxr scene-viewer quick-look"
+              ar-modes="webxr quick-look"
               ar-placement="wall"
               ar-scale={hasRealDimensions ? 'fixed' : 'auto'}
               loading="eager"
@@ -189,6 +206,7 @@ export function WallARModal({
                 height: '100%',
                 backgroundColor: 'transparent',
                 '--poster-color': 'transparent',
+                '--min-hotspot-opacity': '1',
               }}
             >
               <span slot="ar-button" className="hidden" />
