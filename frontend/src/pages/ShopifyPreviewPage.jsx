@@ -336,12 +336,23 @@ export function ShopifyPreviewPage() {
 
               {/* Action Buttons */}
               <div className="space-y-2 pt-2">
+                <button
+                  onClick={() => {
+                    const arButton = document.querySelector('button[title*="View in Your Room"]');
+                    if (arButton) arButton.click();
+                    else window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full py-3 rounded-xl font-bold text-xs bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-forma flex items-center justify-center gap-2"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                  <span>View in Your Room (AR)</span>
+                </button>
+
                 {productData?.productId && (
                   <Link
                     to={`/view/${productData.productId}${safeReturnUrl ? `?returnUrl=${encodeURIComponent(safeReturnUrl)}` : ''}`}
-                    className="w-full py-3 rounded-xl font-bold text-xs bg-forma-navy hover:bg-forma-navy/90 text-white transition-all shadow-forma flex items-center justify-center gap-2"
+                    className="w-full py-2.5 rounded-xl font-semibold text-xs border border-forma-border bg-forma-surface hover:bg-forma-muted text-forma-text transition-colors flex items-center justify-center gap-2"
                   >
-                    <Maximize2 className="w-4 h-4 text-forma-accent" />
                     <span>Open Fullscreen 3D View</span>
                   </Link>
                 )}
@@ -359,9 +370,9 @@ export function ShopifyPreviewPage() {
             </div>
 
             <div className="bg-forma-muted rounded-2xl border border-forma-border p-4 text-[11px] text-forma-text-secondary leading-relaxed space-y-1">
-              <p className="font-semibold text-forma-text">Interactive 3D Product View:</p>
+              <p className="font-semibold text-forma-text">About Room Placement (AR):</p>
               <p>
-                Drag to rotate 360°, pinch or scroll to zoom into textures, and two-finger drag to pan across every angle of the artwork.
+                On Android (WebXR / Scene Viewer) and iPhone (Apple AR Quick Look), tap View in Your Room to anchor this 3D piece in real space on your wall or floor.
               </p>
             </div>
           </div>
@@ -400,8 +411,8 @@ export function ShopifyPreviewPage() {
                 className="h-full bg-forma-accent transition-all duration-500 rounded-full"
                 style={{
                   width: `${typeof jobData?.progress === 'number' && jobData.progress > 0
-                      ? Math.min(100, Math.max(10, jobData.progress))
-                      : 40
+                    ? Math.min(100, Math.max(10, jobData.progress))
+                    : 40
                     }%`,
                 }}
               />

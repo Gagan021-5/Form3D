@@ -135,6 +135,7 @@ export function Product3DViewPage() {
           key={asset.id}
           modelUrl={modelServeUrl}
           productName={product.name}
+          enableAR={true}
           className="h-full rounded-2xl"
         />
       </div>

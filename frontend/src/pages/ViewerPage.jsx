@@ -17,6 +17,7 @@ import {
   Copy,
   Check,
   Code2,
+  Camera,
 } from 'lucide-react';
 
 export function ViewerPage() {
@@ -251,13 +252,27 @@ export function ViewerPage() {
               </button>
             </>
           )}
+          <button
+            onClick={() => {
+              const arBtn = document.querySelector('button[title*="View in Your Room"]');
+              if (arBtn) {
+                arBtn.click();
+              }
+            }}
+            className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-lg shadow-md flex items-center gap-2 transition-all"
+            title="View in your room using real AR tracking"
+          >
+            <Camera className="w-4 h-4" />
+            <span>View in Room (AR)</span>
+          </button>
+
           <Link
             to={`/view/${product.id}`}
-            className="px-4 py-2 text-xs font-bold text-white bg-forma-accent hover:bg-forma-accent-hover active:scale-95 rounded-lg shadow-md flex items-center gap-2 transition-all"
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-forma-accent hover:bg-forma-accent-hover active:scale-95 rounded-lg shadow-sm flex items-center gap-1.5 transition-all"
             title="Open dedicated full-screen 3D view for customers"
           >
-          <ExternalLink className="w-4 h-4" />
-          <span>Open 3D View</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+          <span>3D View</span>
         </Link>
 
         <button
@@ -270,174 +285,174 @@ export function ViewerPage() {
       </div>
     </div>
 
-      {/* Main 3D Studio & Sidebar Grid */ }
-  <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-    {/* Left: Interactive 3D Viewer */}
-    <div className="lg:col-span-3 bg-forma-surface rounded-2xl border border-forma-border p-4 card-shadow">
-      <div className="h-[400px] sm:h-[520px] w-full">
-        {restoreError && (
-          <p role="alert" className="mb-2 text-xs text-forma-error">{restoreError}</p>
-        )}
-        <ModelViewer
-          key={asset.id}
-          modelUrl={modelServeUrl}
-          productName={product.name}
-          onDownload={handleDownload}
-          className="h-full"
-        />
-      </div>
-    </div>
-
-    {/* Right: Store Embed Link & Asset Details */}
-    <div className="space-y-6">
-        {/* Card: Qibo.in Dedicated 3D Button Link & Embed */}
-        <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-forma-text flex items-center gap-1.5">
-              <Code2 className="w-3.5 h-3.5 text-forma-accent" />
-              <span>Qibo.in 3D Link</span>
-            </h3>
-              <span className="text-[10px] font-bold text-forma-accent bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                Ready
-              </span>
-          </div>
-
-          <p className="text-xs text-forma-text-secondary leading-snug">
-            Link your <span className="font-semibold text-forma-text">View in 3D</span> button on <span className="font-mono text-forma-text">qibo.in</span> directly to this product&apos;s standalone 3D view.
-          </p>
-
-            <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const url = `${window.location.origin}/view/${product.id}`;
-                  navigator.clipboard?.writeText(url);
-                  setCopiedType('link');
-                  setTimeout(() => setCopiedType(null), 2000);
-                }}
-                className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-forma-accent text-white hover:bg-forma-accent-hover transition-colors flex items-center justify-center gap-1.5"
-              >
-                {copiedType === 'link' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedType === 'link' ? 'Copied 3D Link!' : 'Copy 3D View Link'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const iframeCode = `<iframe src="${window.location.origin}/embed/${product.id}" width="100%" height="520" style="border:0;border-radius:16px;" allowfullscreen loading="lazy"></iframe>`;
-                  navigator.clipboard?.writeText(iframeCode);
-                  setCopiedType('embed');
-                  setTimeout(() => setCopiedType(null), 2000);
-                }}
-                className="w-full py-2 px-3 rounded-lg text-xs font-semibold border border-forma-border hover:bg-forma-muted text-forma-text transition-colors flex items-center justify-center gap-1.5"
-              >
-                {copiedType === 'embed' ? <Check className="w-3.5 h-3.5 text-forma-success" /> : <Code2 className="w-3.5 h-3.5" />}
-                <span>{copiedType === 'embed' ? 'Copied Embed Code!' : 'Copy Iframe Embed'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Card: Source Photo or Direct Upload Badge */}
-          <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-forma-text-secondary">
-              {product.sourceImagePath ? 'Input Photograph' : 'Source Asset'}
-            </h3>
-            {product.isDemo ? (
-              <div className="rounded-lg border border-forma-border bg-forma-bg overflow-hidden p-4 flex flex-col items-center justify-center h-48 text-center space-y-2">
-                <div className="w-10 h-10 rounded-full bg-blue-50 text-forma-accent flex items-center justify-center mx-auto">
-                  <FileBox className="w-5 h-5" />
-                </div>
-                <p className="text-xs font-semibold text-forma-text">Pre-Rendered Showcase</p>
-                <p className="text-[11px] text-forma-text-secondary leading-tight">
-                  Pre-rendered sample armchair model served from local assets. Demonstrates full Three.js controls and AR room placement with 0 API credits.
-                </p>
-              </div>
-            ) : product.sourceImagePath ? (
-              <div className="rounded-lg border border-forma-border bg-forma-bg overflow-hidden p-2 flex items-center justify-center h-48 shadow-forma-sm">
-                <img
-                  src={api.getProductImageUrl(product.id)}
-                  alt={product.name}
-                  className="w-full h-full object-contain"
+            {/* Main 3D Studio & Sidebar Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            {/* Left: Interactive 3D Viewer */}
+            <div className="lg:col-span-3 bg-forma-surface rounded-2xl border border-forma-border p-4 card-shadow">
+              <div className="h-[400px] sm:h-[520px] w-full">
+                {restoreError && (
+                  <p role="alert" className="mb-2 text-xs text-forma-error">{restoreError}</p>
+                )}
+                <ModelViewer
+                  key={asset.id}
+                  modelUrl={modelServeUrl}
+                  productName={product.name}
+                  onDownload={handleDownload}
+                  className="h-full"
                 />
               </div>
-            ) : (
-              <div className="rounded-lg border border-forma-border bg-forma-bg overflow-hidden p-4 flex flex-col items-center justify-center h-48 text-center space-y-2">
-                <div className="w-12 h-12 rounded-2xl bg-forma-accent/10 flex items-center justify-center text-forma-accent mx-auto shadow-forma-sm">
-                  <FileBox className="w-6 h-6" />
+            </div>
+
+            {/* Right: Store Embed Link & Asset Details */}
+            <div className="space-y-6">
+              {/* Card: Qibo.in Dedicated 3D Button Link & Embed */}
+              <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-forma-text flex items-center gap-1.5">
+                    <Code2 className="w-3.5 h-3.5 text-forma-accent" />
+                    <span>Qibo.in 3D Link</span>
+                  </h3>
+                  <span className="text-[10px] font-bold text-forma-accent bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                    Ready
+                  </span>
                 </div>
-                <p className="text-xs font-semibold text-forma-text">Direct 3D Model Upload</p>
-                <p className="text-[11px] text-forma-text-secondary leading-tight">
-                  This 3D asset was uploaded directly to your library without AI generation or reference photo requirement.
+
+                <p className="text-xs text-forma-text-secondary leading-snug">
+                  Link your <span className="font-semibold text-forma-text">View in 3D</span> button on <span className="font-mono text-forma-text">qibo.in</span> directly to this product&apos;s standalone 3D view.
+                </p>
+
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `${window.location.origin}/view/${product.id}`;
+                      navigator.clipboard?.writeText(url);
+                      setCopiedType('link');
+                      setTimeout(() => setCopiedType(null), 2000);
+                    }}
+                    className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-forma-accent text-white hover:bg-forma-accent-hover transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    {copiedType === 'link' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedType === 'link' ? 'Copied 3D Link!' : 'Copy 3D View Link'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const iframeCode = `<iframe src="${window.location.origin}/embed/${product.id}" width="100%" height="520" style="border:0;border-radius:16px;" allowfullscreen loading="lazy"></iframe>`;
+                      navigator.clipboard?.writeText(iframeCode);
+                      setCopiedType('embed');
+                      setTimeout(() => setCopiedType(null), 2000);
+                    }}
+                    className="w-full py-2 px-3 rounded-lg text-xs font-semibold border border-forma-border hover:bg-forma-muted text-forma-text transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    {copiedType === 'embed' ? <Check className="w-3.5 h-3.5 text-forma-success" /> : <Code2 className="w-3.5 h-3.5" />}
+                    <span>{copiedType === 'embed' ? 'Copied Embed Code!' : 'Copy Iframe Embed'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Card: Source Photo or Direct Upload Badge */}
+              <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-forma-text-secondary">
+                  {product.sourceImagePath ? 'Input Photograph' : 'Source Asset'}
+                </h3>
+                {product.isDemo ? (
+                  <div className="rounded-lg border border-forma-border bg-forma-bg overflow-hidden p-4 flex flex-col items-center justify-center h-48 text-center space-y-2">
+                    <div className="w-10 h-10 rounded-full bg-blue-50 text-forma-accent flex items-center justify-center mx-auto">
+                      <FileBox className="w-5 h-5" />
+                    </div>
+                    <p className="text-xs font-semibold text-forma-text">Pre-Rendered Showcase</p>
+                    <p className="text-[11px] text-forma-text-secondary leading-tight">
+                      Pre-rendered sample armchair model served from local assets. Demonstrates full Three.js controls and AR room placement with 0 API credits.
+                    </p>
+                  </div>
+                ) : product.sourceImagePath ? (
+                  <div className="rounded-lg border border-forma-border bg-forma-bg overflow-hidden p-2 flex items-center justify-center h-48 shadow-forma-sm">
+                    <img
+                      src={api.getProductImageUrl(product.id)}
+                      alt={product.name}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-forma-border bg-forma-bg overflow-hidden p-4 flex flex-col items-center justify-center h-48 text-center space-y-2">
+                    <div className="w-12 h-12 rounded-2xl bg-forma-accent/10 flex items-center justify-center text-forma-accent mx-auto shadow-forma-sm">
+                      <FileBox className="w-6 h-6" />
+                    </div>
+                    <p className="text-xs font-semibold text-forma-text">Direct 3D Model Upload</p>
+                    <p className="text-[11px] text-forma-text-secondary leading-tight">
+                      This 3D asset was uploaded directly to your library without AI generation or reference photo requirement.
+                    </p>
+                  </div>
+                )}
+                <p className="text-[11px] text-forma-text-secondary">
+                  {product.isDemo
+                    ? 'Standard GLB binary mesh with PBR metallic-roughness materials.'
+                    : product.sourceImagePath
+                      ? 'Generated from this 2D reference photo.'
+                      : 'Imported directly as a binary glTF (.glb) model.'}
                 </p>
               </div>
-            )}
-            <p className="text-[11px] text-forma-text-secondary">
-              {product.isDemo
-                ? 'Standard GLB binary mesh with PBR metallic-roughness materials.'
-                : product.sourceImagePath
-                  ? 'Generated from this 2D reference photo.'
-                  : 'Imported directly as a binary glTF (.glb) model.'}
-            </p>
-          </div>
 
-          {/* Card: Model Specs */}
-          <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3 text-xs">
-            <h3 className="font-bold uppercase tracking-wider text-forma-text-secondary">
-              Geometry Specs
-            </h3>
-            <div className="space-y-2 text-forma-text">
-              <div className="flex justify-between py-1 border-b border-forma-border">
-                <span className="text-forma-text-secondary">Asset Format</span>
-                <span className="font-mono font-medium uppercase">{asset.format}</span>
+              {/* Card: Model Specs */}
+              <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3 text-xs">
+                <h3 className="font-bold uppercase tracking-wider text-forma-text-secondary">
+                  Geometry Specs
+                </h3>
+                <div className="space-y-2 text-forma-text">
+                  <div className="flex justify-between py-1 border-b border-forma-border">
+                    <span className="text-forma-text-secondary">Asset Format</span>
+                    <span className="font-mono font-medium uppercase">{asset.format}</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-forma-border">
+                    <span className="text-forma-text-secondary">File Size</span>
+                    <span className="font-mono font-medium">{(asset.fileSize / 1024).toFixed(0)} KB</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-forma-border">
+                    <span className="text-forma-text-secondary">Shading</span>
+                    <span className="font-medium">Metallic-Roughness PBR</span>
+                  </div>
+                  <div className="flex justify-between py-1">
+                    <span className="text-forma-text-secondary">Storage</span>
+                    <span className="font-medium">Local Disk</span>
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-between py-1 border-b border-forma-border">
-                <span className="text-forma-text-secondary">File Size</span>
-                <span className="font-mono font-medium">{(asset.fileSize / 1024).toFixed(0)} KB</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-forma-border">
-                <span className="text-forma-text-secondary">Shading</span>
-                <span className="font-medium">Metallic-Roughness PBR</span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span className="text-forma-text-secondary">Storage</span>
-                <span className="font-medium">Local Disk</span>
-              </div>
-            </div>
-          </div>
 
-          {/* Card: Model Details & Category */}
-          <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold uppercase tracking-wider text-forma-text-secondary flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-forma-accent" />
-                <span>Model Category</span>
-              </h3>
-              {isUpdatingCategory && (
-                <span className="text-[11px] text-forma-accent font-medium animate-pulse">Saving...</span>
-              )}
-            </div>
+              {/* Card: Model Details & Category */}
+              <div className="bg-forma-surface rounded-xl border border-forma-border p-5 card-shadow space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold uppercase tracking-wider text-forma-text-secondary flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-forma-accent" />
+                    <span>Model Category</span>
+                  </h3>
+                  {isUpdatingCategory && (
+                    <span className="text-[11px] text-forma-accent font-medium animate-pulse">Saving...</span>
+                  )}
+                </div>
 
-            <div>
-              <select
-                id="modelCategorySelect"
-                value={category || ''}
-                onChange={(e) => handleCategoryChange(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-forma-border bg-forma-surface text-forma-text focus:outline-none focus:ring-1 focus:ring-forma-accent text-xs transition-colors capitalize"
-              >
-                <option value="">Uncategorized</option>
-                {PRODUCT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-forma-text-secondary mt-1.5">
-                Organize your 3D assets in the product library by category.
-              </p>
+                <div>
+                  <select
+                    id="modelCategorySelect"
+                    value={category || ''}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-forma-border bg-forma-surface text-forma-text focus:outline-none focus:ring-1 focus:ring-forma-accent text-xs transition-colors capitalize"
+                  >
+                    <option value="">Uncategorized</option>
+                    {PRODUCT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-forma-text-secondary mt-1.5">
+                    Organize your 3D assets in the product library by category.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
     );
 }
