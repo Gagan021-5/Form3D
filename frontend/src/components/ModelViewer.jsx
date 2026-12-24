@@ -169,7 +169,6 @@ export function ModelViewer({
     const isMobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent || '');
 
     if (isMobile && viewer && typeof viewer.activateAR === 'function') {
-      setArStatus('starting');
       try {
         const result = viewer.activateAR();
         if (result && typeof result.catch === 'function') {
@@ -255,11 +254,11 @@ export function ModelViewer({
           exposure="1.05"
           shadow-intensity="0.7"
           shadow-softness="0.9"
-          auto-rotate={autoRotate ? '' : undefined}
+          auto-rotate={autoRotate}
           auto-rotate-delay="0"
           rotation-per-second="18deg"
           touch-action="pan-y"
-          ar={enableAR ? '' : undefined}
+          ar={enableAR}
           ar-modes="webxr quick-look"
           ar-placement="wall"
           ar-scale="auto"
