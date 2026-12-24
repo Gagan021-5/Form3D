@@ -24,7 +24,6 @@ export function ModelViewer({
   onDownload,
   className = '',
   enableAR = true,
-  defaultArPlacement = 'wall',
 }) {
   const [viewerReady, setViewerReady] = useState(
     () => typeof customElements !== 'undefined' && Boolean(customElements.get('model-viewer'))
@@ -34,7 +33,6 @@ export function ModelViewer({
   const [modelLoaded, setModelLoaded] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [canActivateAR, setCanActivateAR] = useState(false);
-  const [arPlacement, setArPlacement] = useState(defaultArPlacement);
 
   const [autoRotate, setAutoRotate] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -180,37 +178,29 @@ export function ModelViewer({
         const result = viewer.activateAR();
         if (result && typeof result.catch === 'function') {
           result.catch(() => {
-            setShowARModal(true);
+            setArError('AR session could not start. Check Chrome camera permission and ARCore support.');
           });
         }
         return;
       } catch {
-        // Fall through to platform fallback
+        setArError('AR session could not start on this browser.');
+        return;
       }
-  }
+    }
 
-// Android fallback: launch Google Scene Viewer intent directly over HTTPS (never show QR on mobile)
-if (isAndroid && resolvedModelUrl.startsWith('https://')) {
-  const fallback = new URL(window.location.href);
-  fallback.searchParams.delete('ar');
-  const query = new URLSearchParams({
-    file: resolvedModelUrl,
-    mode: 'ar_preferred',
-    resizable: 'true',
-    title: String(productName || '3D model').slice(0, 60),
-  });
-  window.location.href = `intent://arvr.google.com/scene-viewer/1.0?${query.toString()}#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fallback.href)};end;`;
-  return;
-}
+    if (isAndroid) {
+      setArError('WebXR AR is not available in this browser. Open in Google Chrome with Google Play Services for AR installed.');
+      return;
+    }
 
-if (isIOS) {
-  setArError('To view in your room on iPhone/iPad, open this page in Safari.');
-  return;
-}
+    if (isIOS) {
+      setArError('To view in your room on iPhone/iPad, open this page in Safari.');
+      return;
+    }
 
-// Desktop only: show QR code modal
-setShowARModal(true);
-    };
+    // Desktop only: show QR code modal
+    setShowARModal(true);
+  };
 
 const copyPageLink = () => {
   navigator.clipboard?.writeText(window.location.href);
@@ -285,10 +275,9 @@ return (
         rotation-per-second="18deg"
         touch-action="pan-y"
         ar={enableAR ? '' : undefined}
-        ar-modes="webxr scene-viewer quick-look"
-        ar-placement={arPlacement}
+        ar-modes="webxr quick-look"
+        ar-placement="wall"
         ar-scale="auto"
-        xr-environment
         loading="eager"
         reveal="auto"
         style={{
@@ -329,38 +318,11 @@ return (
       )
     }
 
-    {/* Top Hint & Wall/Floor AR Target Toggle */}
+    {/* Top Hint */}
     <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none">
-      <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[70%]">
+      <span className="text-[10px] sm:text-[11px] font-medium tracking-wide uppercase px-2.5 py-1 rounded-lg bg-white/85 backdrop-blur-sm border border-forma-border text-forma-text-secondary truncate max-w-[90%]">
         3D View &bull; Drag to rotate &bull; Pinch / scroll to zoom
       </span>
-
-      {enableAR && (
-        <div className="inline-flex items-center rounded-xl bg-white/90 backdrop-blur-sm border border-forma-border p-0.5 pointer-events-auto shadow-forma-sm">
-          <button
-            type="button"
-            onClick={() => setArPlacement('wall')}
-            className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${arPlacement === 'wall'
-              ? 'bg-forma-text text-white'
-              : 'text-forma-text-secondary hover:text-forma-text'
-              }`}
-            title="Anchor on vertical walls in AR"
-          >
-            Wall AR
-          </button>
-          <button
-            type="button"
-            onClick={() => setArPlacement('floor')}
-            className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${arPlacement === 'floor'
-              ? 'bg-forma-text text-white'
-              : 'text-forma-text-secondary hover:text-forma-text'
-              }`}
-            title="Anchor on floor/table in AR"
-          >
-            Floor AR
-          </button>
-        </div>
-      )}
     </div>
 
     {/* AR Error Banner */}
@@ -451,7 +413,7 @@ return (
                 View in Your Room (AR)
               </h3>
               <p className="text-xs text-forma-text-secondary leading-relaxed">
-                Place <span className="font-semibold text-forma-text">{productName}</span> in real 3D space on your {arPlacement === 'wall' ? 'wall' : 'floor'} using spatial AR tracking.
+                Place <span className="font-semibold text-forma-text">{productName}</span> in real 3D space on your wall using spatial AR tracking.
               </p>
             </div>
 
