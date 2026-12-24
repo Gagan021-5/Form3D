@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { Box, Layers } from 'lucide-react';
 
 export function Footer() {
   return (
@@ -57,7 +56,7 @@ export function Footer() {
 
         {/* Bottom row */}
         <div className="pt-6 border-t border-forma-border flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <p>© {new Date().getFullYear()} Qibo3D Studio. All rights reserved.</p>
+          <p>© 2026 Qibo3D Studio. All rights reserved.</p>
           <p className="text-forma-text-secondary">Built for digital product presentation and 3D visualization</p>
         </div>
       </div>

@@ -21,7 +21,7 @@ async function request(url, options = {}) {
       },
       ...options,
     });
-  } catch (err) {
+  } catch {
     throw new ApiError(
       'Unable to connect to server. Check your network or make sure the API is running.',
       'NETWORK_ERROR'
@@ -31,7 +31,7 @@ async function request(url, options = {}) {
   let json;
   try {
     json = await response.json();
-  } catch (err) {
+  } catch {
     throw new ApiError(
       `Unexpected server response (HTTP ${response.status})`,
       'PARSE_ERROR'
@@ -105,7 +105,7 @@ export const api = {
         },
         body: formData,
       });
-    } catch (err) {
+    } catch {
       throw new ApiError(
         'Unable to connect to backend server. If using Render free tier, the backend may be waking up from sleep (takes ~30-50s). Also verify VITE_API_URL in your Render Static Site environment settings.',
         'NETWORK_ERROR'
@@ -115,53 +115,81 @@ export const api = {
     let json;
     try {
       json = await response.json();
-    } catch (err) {
+    } catch {
       if (response.status === 413) {
         throw new ApiError('File is too large for the server upload limit (HTTP 413).', 'FILE_TOO_LARGE');
       }
-      if (response.status === 404) {
-        throw new ApiError(
-          'API endpoint not found (HTTP 404). In your Render Static Site settings, ensure VITE_API_URL is set to your backend URL (e.g. https://your-backend.onrender.com).',
-          'NOT_FOUND'
-        );
-      }
       throw new ApiError(
-        `Server returned non-JSON response (HTTP ${response.status}). The backend service may still be starting up.`,
-        'SERVER_ERROR'
+        `Unexpected server response (HTTP ${response.status})`,
+        'PARSE_ERROR'
       );
     }
 
     if (!response.ok || !json.success) {
       throw new ApiError(
         json.error?.message || defaultErrorMsg,
-        json.error?.code || 'UPLOAD_FAILED',
-        json.error?.details
+        json.error?.code || 'UPLOAD_ERROR'
       );
     }
 
     return json.data;
   },
 
+  // Upload 2D image to product
   async uploadProductImage(productId, file) {
     const formData = new FormData();
     formData.append('image', file);
-    return this.uploadFormData(ENDPOINTS.uploadProductImage(productId), formData, 'Failed to upload image');
+    return this.uploadFormData(
+      ENDPOINTS.uploadProductImage(productId),
+      formData,
+      'Failed to upload image'
+    );
   },
 
-  // Direct 3D Model Upload (GLB)
-  async uploadModel(file, { name, category } = {}) {
+  // Direct 3D Model (.glb) upload
+  async uploadModel(file, metadata = {}) {
     const formData = new FormData();
     formData.append('model', file);
-    if (name) formData.append('name', name);
-    if (category) formData.append('category', category);
+    if (metadata.name) formData.append('name', metadata.name);
+    if (metadata.category) formData.append('category', metadata.category);
+    if (metadata.widthCm) formData.append('widthCm', String(metadata.widthCm));
+    if (metadata.heightCm) formData.append('heightCm', String(metadata.heightCm));
+    if (metadata.depthCm) formData.append('depthCm', String(metadata.depthCm));
+    if (metadata.frameFinishes) formData.append('frameFinishes', JSON.stringify(metadata.frameFinishes));
+    if (metadata.sizeVariants) formData.append('sizeVariants', JSON.stringify(metadata.sizeVariants));
 
-    return this.uploadFormData(ENDPOINTS.uploadModel(), formData, 'Failed to upload 3D model');
+    return this.uploadFormData(
+      ENDPOINTS.uploadModel(),
+      formData,
+      'Failed to upload 3D model'
+    );
   },
 
+  // Direct 3D Model (.glb) upload attached to an existing product
   async uploadProductModel(productId, file) {
     const formData = new FormData();
     formData.append('model', file);
-    return this.uploadFormData(ENDPOINTS.uploadProductModel(productId), formData, 'Failed to upload 3D model to product');
+
+    return this.uploadFormData(
+      ENDPOINTS.uploadProductModel(productId),
+      formData,
+      'Failed to upload 3D model'
+    );
+  },
+
+  // Attach iOS Quick Look .usdz sidecar to an asset
+  async uploadAssetUsdz(assetId, file) {
+    const formData = new FormData();
+    formData.append('usdz', file);
+    return this.uploadFormData(
+      ENDPOINTS.uploadAssetUsdz(assetId),
+      formData,
+      'Failed to upload USDZ file'
+    );
+  },
+
+  getProductImageUrl(productId) {
+    return ENDPOINTS.productImage(productId);
   },
 
   // Generations
@@ -171,8 +199,8 @@ export const api = {
     });
   },
 
-  async getGeneration(id) {
-    return request(ENDPOINTS.generation(id));
+  async getGeneration(jobId) {
+    return request(ENDPOINTS.generation(jobId));
   },
 
   async retryGeneration(jobId) {
@@ -182,45 +210,53 @@ export const api = {
   },
 
   // Assets
-  async getProductAssets(productId) {
-    return request(ENDPOINTS.productAssets(productId));
+  getAssetServeUrl(asset) {
+    if (typeof asset === 'string') {
+      return ENDPOINTS.assetServe(asset);
+    }
+    if (asset?.cdnUrl) return asset.cdnUrl;
+    return ENDPOINTS.assetServe(asset.id, asset.assetVersion);
   },
 
-  async deleteAsset(assetId) {
-    return request(ENDPOINTS.deleteAsset(assetId), {
-      method: 'DELETE',
-    });
-  },
-
-  // Shopify Integration
-  async resolveShopifyProduct(payload) {
-    return request(ENDPOINTS.shopifyResolve(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  },
-
-  async generateShopifyProduct(payload) {
-    return request(ENDPOINTS.shopifyGenerate(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  },
-
-  // Helper URL generators
-  getProductImageUrl(productId) {
-    return ENDPOINTS.productImage(productId);
+  getAssetUsdzUrl(asset) {
+    if (!asset) return null;
+    if (typeof asset === 'string') return null;
+    if (asset.usdzUrl) {
+      return asset.usdzUrl.startsWith('http')
+        ? asset.usdzUrl
+        : `${API_ORIGIN || ''}${asset.usdzUrl}`;
+    }
+    return null;
   },
 
   getAssetDownloadUrl(assetId) {
     return ENDPOINTS.assetDownload(assetId);
   },
 
-  getAssetServeUrl(assetId) {
-    return ENDPOINTS.assetServe(assetId);
+  // Shopify
+  async resolveShopifyProduct(data) {
+    const res = await fetch(ENDPOINTS.shopifyResolve(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      throw new ApiError(json.error?.message || 'Failed to resolve Shopify product', json.error?.code);
+    }
+    return json;
   },
 
-  endpoints: ENDPOINTS,
+  async generateShopifyProduct(data) {
+    const res = await fetch(ENDPOINTS.shopifyGenerate(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      throw new ApiError(json.error?.message || 'Failed to initiate Shopify 3D generation', json.error?.code);
+    }
+    return json;
+  },
 };

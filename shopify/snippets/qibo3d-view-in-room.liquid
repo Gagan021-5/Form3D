@@ -1,7 +1,13 @@
 {% comment %}
-  Qibo3D — "View in Your Room" 3D & AR Shopify Theme Snippet
+  Qibo3D — Lazy Lenskart-Style 3D & Wall AR Shopify Snippet
+  Zero GLB or WebGL bytes are downloaded until the customer clicks an action.
+
   Usage:
-    {% render 'qibo3d-view-in-room', product: product, qibo3d_url: 'https://your-qibo3d-app.onrender.com' %}
+    {% render 'qibo3d-view-in-room',
+      product: product,
+      qibo3d_url: 'https://formfrontend-y2kp.onrender.com',
+      qibo3d_product_id: product.metafields.qibo3d.product_id
+    %}
 {% endcomment %}
 
 {%- liquid
@@ -9,64 +15,104 @@
   assign product_id = product.id
   assign product_title = product.title | escape
   assign featured_img = product.featured_image | image_url: width: 1400
-
-  # Construct return URL to current product page
+  assign direct_uuid = qibo3d_product_id | default: product.metafields.qibo3d.product_id
   assign return_path = request.origin | append: product.url
 
-  # Build secure query parameters
-  assign preview_url = app_base_url | append: '/shopify/preview'
-  assign preview_url = preview_url | append: '?productId=' | append: product_id
-  assign preview_url = preview_url | append: '&title=' | append: product_title | url_encode
-  assign preview_url = preview_url | append: '&image=' | append: featured_img | url_encode
-  assign preview_url = preview_url | append: '&returnUrl=' | append: return_path | url_encode
+  if direct_uuid != blank
+    assign explore_url = app_base_url | append: '/embed/' | append: direct_uuid | append: '?autoload=1&returnUrl=' | append: return_path | url_encode
+    assign wall_url = app_base_url | append: '/view/' | append: direct_uuid | append: '?mode=ar&returnUrl=' | append: return_path | url_encode
+  else
+    assign base_shopify = app_base_url | append: '/shopify/preview?productId=' | append: product_id | append: '&title=' | append: product_title | url_encode | append: '&image=' | append: featured_img | url_encode | append: '&returnUrl=' | append: return_path | url_encode
+    assign explore_url = base_shopify | append: '&mode=3d'
+    assign wall_url = base_shopify | append: '&mode=ar'
+  endif
 -%}
 
 {% if product.featured_image %}
-  <div class="qibo3d-container" style="margin: 12px 0 16px 0; width: 100%;">
-    <a
-      href="{{ preview_url }}"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="qibo3d-button"
-      id="qibo3d-view-in-room-btn"
-      aria-label="View {{ product_title }} in 3D and augmented reality"
+  <div class="qibo3d-actions" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0 18px 0; width:100%;">
+    <button
+      type="button"
+      data-qibo3d-url="{{ explore_url }}"
+      data-qibo3d-title="{{ product_title }}"
+      onclick="window.qibo3dOpenModal && window.qibo3dOpenModal(this)"
+      aria-label="Explore {{ product_title }} in 3D"
       style="
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        width: 100%;
-        padding: 12px 20px;
-        background: #0B1120;
-        color: #FFFFFF;
-        font-family: inherit;
-        font-size: 14px;
-        font-weight: 600;
-        border: 1px solid #1E293B;
-        border-radius: 12px;
-        text-decoration: none;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+        display:flex; align-items:center; justify-content:center; gap:7px;
+        width:100%; padding:12px 14px; background:#0F172A; color:#FFFFFF;
+        font-family:inherit; font-size:13px; font-weight:600;
+        border:1px solid #1E293B; border-radius:12px; cursor:pointer;
       "
-      onmouseover="this.style.background='#1E293B'; this.style.transform='translateY(-1px)';"
-      onmouseout="this.style.background='#0B1120'; this.style.transform='translateY(0)';"
     >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="#6366F1"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
         <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
         <line x1="12" y1="22.08" x2="12" y2="12"></line>
       </svg>
-      <span>View in 3D &amp; In Your Room</span>
+      <span>Explore in 3D</span>
+    </button>
+
+    <a
+      href="{{ wall_url }}"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="View {{ product_title }} on your wall"
+      style="
+        display:flex; align-items:center; justify-content:center; gap:7px;
+        width:100%; padding:12px 14px; background:#2563EB; color:#FFFFFF;
+        font-family:inherit; font-size:13px; font-weight:600;
+        border:1px solid #1D4ED8; border-radius:12px; text-decoration:none; cursor:pointer;
+      "
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+        <circle cx="12" cy="13" r="4"></circle>
+      </svg>
+      <span>View on Your Wall</span>
     </a>
   </div>
+
+  <script>
+    (function () {
+      if (window.qibo3dOpenModal) return;
+      window.qibo3dOpenModal = function (btn) {
+        var url = btn.getAttribute('data-qibo3d-url');
+        var title = btn.getAttribute('data-qibo3d-title') || '3D Product View';
+        if (!url) return;
+
+        var overlay = document.createElement('div');
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', title);
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:12px;';
+
+        var box = document.createElement('div');
+        box.style.cssText = 'width:100%;max-width:960px;height:min(84vh,680px);background:#fff;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);';
+
+        var bar = document.createElement('div');
+        bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;';
+        bar.textContent = title;
+
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.textContent = 'Close';
+        closeBtn.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;';
+        closeBtn.onclick = function () { document.body.removeChild(overlay); };
+        bar.appendChild(closeBtn);
+
+        var frame = document.createElement('iframe');
+        frame.src = url;
+        frame.allow = 'camera; xr-spatial-tracking; fullscreen';
+        frame.style.cssText = 'width:100%;flex:1;border:0;';
+
+        overlay.onclick = function (e) {
+          if (e.target === overlay) document.body.removeChild(overlay);
+        };
+
+        box.appendChild(bar);
+        box.appendChild(frame);
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
+      };
+    })();
+  </script>
 {% endif %}

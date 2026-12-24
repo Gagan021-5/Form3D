@@ -65,6 +65,32 @@ export const config = {
     maxModelSizeBytes: optionalInt('MAX_MODEL_UPLOAD_SIZE_MB', 100) * 1024 * 1024,
   },
 
+  optimization: {
+    enabled: optional('OPTIMIZE_MODELS', 'true') !== 'false',
+    maxTexturePx: optionalInt('OPTIMIZE_MAX_TEXTURE_PX', 1024),
+    targetMaxBytes: optionalInt('OPTIMIZE_TARGET_MAX_MB', 10) * 1024 * 1024,
+  },
+
+  objectStorage: {
+    bucket: optional('S3_BUCKET', ''),
+    region: optional('S3_REGION', 'us-east-1'),
+    accessKeyId: optional('S3_ACCESS_KEY_ID', ''),
+    secretAccessKey: optional('S3_SECRET_ACCESS_KEY', ''),
+    endpoint: optional('S3_ENDPOINT', ''),
+    cdnBaseUrl: optional('CDN_BASE_URL', '').replace(/\/+$/, ''),
+    get isConfigured(): boolean {
+      return Boolean(this.bucket && this.accessKeyId && this.secretAccessKey);
+    },
+  },
+
+  security: {
+    allowedEmbedOrigins: optional('ALLOWED_EMBED_ORIGINS', '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    assetSigningSecret: optional('ASSET_SIGNING_SECRET', ''),
+  },
+
   generation: {
     pollIntervalMs: optionalInt('GENERATION_POLL_INTERVAL_MS', 5000),
     timeoutMs: optionalInt('GENERATION_TIMEOUT_MS', 600000),

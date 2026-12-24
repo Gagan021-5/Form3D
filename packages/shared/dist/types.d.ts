@@ -1,6 +1,21 @@
 export type JobStatus = 'QUEUED' | 'PROCESSING' | 'DOWNLOADING' | 'SUCCEEDED' | 'FAILED';
 export type ProviderStatus = 'queued' | 'running' | 'success' | 'failed' | 'banned' | 'expired' | 'unknown';
-export type ProductCategory = 'furniture' | 'electronics' | 'apparel' | 'jewelry' | 'footwear' | 'packaging' | 'toys' | 'automotive' | 'food' | 'other';
+export type ProductCategory = 'wall-art' | 'furniture' | 'electronics' | 'apparel' | 'jewelry' | 'footwear' | 'packaging' | 'toys' | 'automotive' | 'food' | 'other';
+export interface FrameFinishOption {
+    id: string;
+    name: string;
+    hex: string;
+    roughness?: number;
+    metalness?: number;
+    variantName?: string | null;
+}
+export interface SizeVariantOption {
+    id: string;
+    label: string;
+    widthCm: number;
+    heightCm: number;
+    depthCm?: number | null;
+}
 export interface ApiResponse<T = unknown> {
     success: boolean;
     data?: T;
@@ -22,6 +37,11 @@ export interface Product {
     id: string;
     name: string;
     category: ProductCategory | null;
+    widthCm?: number | null;
+    heightCm?: number | null;
+    depthCm?: number | null;
+    frameFinishes?: FrameFinishOption[] | null;
+    sizeVariants?: SizeVariantOption[] | null;
     sourceImagePath: string | null;
     sourceImageMimeType: string | null;
     sourceImageSize: number | null;
@@ -50,10 +70,20 @@ export interface ModelAsset {
     productId: string;
     generationJobId: string | null;
     sourceType?: 'GENERATION' | 'UPLOAD';
-    localFilePath: string;
+    localFilePath: string | null;
     format: string;
     mimeType: string;
     fileSize: number;
+    originalFileSize?: number | null;
+    storageProvider?: 'postgres' | 's3' | 'local';
+    storageKey?: string | null;
+    cdnUrl?: string | null;
+    usdzStorageKey?: string | null;
+    usdzUrl?: string | null;
+    posterUrl?: string | null;
+    assetVersion?: number;
+    compressionCodec?: string | null;
+    isOptimized?: boolean;
     createdAt: string;
 }
 export interface ProductDetail extends Product {

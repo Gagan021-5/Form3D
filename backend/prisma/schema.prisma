@@ -8,16 +8,21 @@ datasource db {
 }
 
 model Product {
-  id                String   @id @default(uuid()) @db.Uuid
-  name              String   @db.VarChar(200)
-  category          String?  @db.VarChar(50)
-  sourceImagePath   String?  @map("source_image_path")
-  sourceImageMimeType String? @map("source_image_mime_type") @db.VarChar(100)
-  sourceImageSize   Int?     @map("source_image_size")
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String   @db.VarChar(200)
+  category            String?  @db.VarChar(50)
+  widthCm             Float?   @map("width_cm")
+  heightCm            Float?   @map("height_cm")
+  depthCm             Float?   @map("depth_cm")
+  frameFinishes       Json?    @map("frame_finishes")
+  sizeVariants        Json?    @map("size_variants")
+  sourceImagePath     String?  @map("source_image_path")
+  sourceImageMimeType String?  @map("source_image_mime_type") @db.VarChar(100)
+  sourceImageSize     Int?     @map("source_image_size")
   shopifyProductId    String?  @map("shopify_product_id") @db.VarChar(100)
   shopifyShopDomain   String?  @map("shopify_shop_domain") @db.VarChar(200)
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
 
   generationJobs GenerationJob[]
   modelAssets    ModelAsset[]
@@ -51,18 +56,28 @@ model GenerationJob {
 }
 
 model ModelAsset {
-  id              String         @id @default(uuid()) @db.Uuid
-  productId       String         @map("product_id") @db.Uuid
-  generationJobId String?        @map("generation_job_id") @db.Uuid
-  sourceType      String         @default("GENERATION") @map("source_type") @db.VarChar(20)
-  localFilePath   String?        @map("local_file_path")
-  format          String         @db.VarChar(20)
-  mimeType        String         @map("mime_type") @db.VarChar(100)
-  fileSize        Int            @map("file_size")
-  createdAt       DateTime       @default(now()) @map("created_at")
+  id               String   @id @default(uuid()) @db.Uuid
+  productId        String   @map("product_id") @db.Uuid
+  generationJobId  String?  @map("generation_job_id") @db.Uuid
+  sourceType       String   @default("GENERATION") @map("source_type") @db.VarChar(20)
+  localFilePath    String?  @map("local_file_path")
+  format           String   @db.VarChar(20)
+  mimeType         String   @map("mime_type") @db.VarChar(100)
+  fileSize         Int      @map("file_size")
+  originalFileSize Int?     @map("original_file_size")
+  storageProvider  String   @default("postgres") @map("storage_provider") @db.VarChar(20)
+  storageKey       String?  @map("storage_key")
+  cdnUrl           String?  @map("cdn_url")
+  usdzStorageKey   String?  @map("usdz_storage_key")
+  usdzUrl          String?  @map("usdz_url")
+  posterUrl        String?  @map("poster_url")
+  assetVersion     Int      @default(1) @map("asset_version")
+  compressionCodec String?  @map("compression_codec") @db.VarChar(40)
+  isOptimized      Boolean  @default(false) @map("is_optimized")
+  createdAt        DateTime @default(now()) @map("created_at")
 
-  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
-  generationJob GenerationJob? @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+  product       Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  generationJob GenerationJob?        @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
   blob          ModelAssetBlob?
   blobChunks    ModelAssetBlobChunk[]
 

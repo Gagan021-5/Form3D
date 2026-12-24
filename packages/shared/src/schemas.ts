@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const PRODUCT_CATEGORIES = [
+  'wall-art',
   'furniture',
   'electronics',
   'apparel',
@@ -23,6 +24,25 @@ export const ALLOWED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'] as co
 
 export const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
+export const frameFinishSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: z.string().min(1).max(80),
+  hex: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Color must be a 6-digit hex code'),
+  roughness: z.number().min(0).max(1).optional(),
+  metalness: z.number().min(0).max(1).optional(),
+  variantName: z.string().max(80).nullable().optional(),
+});
+
+export const sizeVariantSchema = z.object({
+  id: z.string().min(1).max(60),
+  label: z.string().min(1).max(80),
+  widthCm: z.number().positive().max(1000),
+  heightCm: z.number().positive().max(1000),
+  depthCm: z.number().positive().max(500).nullable().optional(),
+});
+
+const dimensionField = z.number().positive().max(1000).nullable().optional();
+
 // ─── Zod Schemas ────────────────────────────────────────────────────
 
 export const createProductSchema = z.object({
@@ -32,6 +52,11 @@ export const createProductSchema = z.object({
     .trim()
     .optional(),
   category: z.enum(PRODUCT_CATEGORIES).nullable().optional(),
+  widthCm: dimensionField,
+  heightCm: dimensionField,
+  depthCm: dimensionField,
+  frameFinishes: z.array(frameFinishSchema).max(12).nullable().optional(),
+  sizeVariants: z.array(sizeVariantSchema).max(12).nullable().optional(),
 });
 
 export const updateProductSchema = z.object({
@@ -41,6 +66,11 @@ export const updateProductSchema = z.object({
     .trim()
     .optional(),
   category: z.enum(PRODUCT_CATEGORIES).nullable().optional(),
+  widthCm: dimensionField,
+  heightCm: dimensionField,
+  depthCm: dimensionField,
+  frameFinishes: z.array(frameFinishSchema).max(12).nullable().optional(),
+  sizeVariants: z.array(sizeVariantSchema).max(12).nullable().optional(),
 });
 
 export const productIdParamSchema = z.object({

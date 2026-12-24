@@ -24,7 +24,11 @@ export function UploadPage() {
   // Direct Model Upload State
   const [selectedModelFile, setSelectedModelFile] = useState(null);
   const [modelName, setModelName] = useState('');
-  const [modelCategory, setModelCategory] = useState('');
+  const [modelCategory, setModelCategory] = useState('wall-art');
+  const [widthCm, setWidthCm] = useState('');
+  const [heightCm, setHeightCm] = useState('');
+  const [depthCm, setDepthCm] = useState('');
+  const [includeFrameFinishes, setIncludeFrameFinishes] = useState(true);
   const [uploadedProduct, setUploadedProduct] = useState(null);
 
   // Status & Validation
@@ -91,9 +95,22 @@ export function UploadPage() {
 
       const finalName = modelName.trim() || cleanFilename(selectedModelFile.name) || 'Untitled 3D Model';
 
+      const defaultFinishes = includeFrameFinishes
+        ? [
+            { id: 'raw-plaster', name: 'Natural Art', hex: '#D8CFC2', roughness: 0.85, metalness: 0.02 },
+            { id: 'matte-black', name: 'Matte Black', hex: '#1E242B', roughness: 0.55, metalness: 0.2 },
+            { id: 'natural-oak', name: 'Natural Oak', hex: '#B5895A', roughness: 0.72, metalness: 0.04 },
+            { id: 'warm-brass', name: 'Brushed Brass', hex: '#C6A358', roughness: 0.35, metalness: 0.8 },
+          ]
+        : undefined;
+
       const result = await api.uploadModel(selectedModelFile, {
         name: finalName,
         category: modelCategory || undefined,
+        widthCm: widthCm ? parseFloat(widthCm) : undefined,
+        heightCm: heightCm ? parseFloat(heightCm) : undefined,
+        depthCm: depthCm ? parseFloat(depthCm) : undefined,
+        frameFinishes: defaultFinishes,
       });
 
       setSubmitStep('');
@@ -373,6 +390,71 @@ export function UploadPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                {/* Real-World Artwork Dimensions (Optional, Never Invented) */}
+                <div className="pt-2 border-t border-forma-border space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-forma-text">
+                      Physical Frame Dimensions (cm, optional)
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-forma-text-secondary cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeFrameFinishes}
+                        onChange={(e) => setIncludeFrameFinishes(e.target.checked)}
+                        className="rounded accent-forma-accent"
+                      />
+                      <span>Include QIBO frame finish presets</span>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="widthCmInput" className="text-[11px] text-forma-text-secondary block mb-1">
+                        Width (cm)
+                      </label>
+                      <input
+                        id="widthCmInput"
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        value={widthCm}
+                        onChange={(e) => setWidthCm(e.target.value)}
+                        placeholder="e.g. 60"
+                        className="w-full px-3 py-2 rounded-xl border border-forma-border text-xs font-mono bg-forma-surface"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="heightCmInput" className="text-[11px] text-forma-text-secondary block mb-1">
+                        Height (cm)
+                      </label>
+                      <input
+                        id="heightCmInput"
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        value={heightCm}
+                        onChange={(e) => setHeightCm(e.target.value)}
+                        placeholder="e.g. 90"
+                        className="w-full px-3 py-2 rounded-xl border border-forma-border text-xs font-mono bg-forma-surface"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="depthCmInput" className="text-[11px] text-forma-text-secondary block mb-1">
+                        Depth (cm)
+                      </label>
+                      <input
+                        id="depthCmInput"
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        value={depthCm}
+                        onChange={(e) => setDepthCm(e.target.value)}
+                        placeholder="e.g. 4.5"
+                        className="w-full px-3 py-2 rounded-xl border border-forma-border text-xs font-mono bg-forma-surface"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

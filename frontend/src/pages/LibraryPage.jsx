@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import {
   Layers,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 export function LibraryPage() {
+  const navigate = useNavigate();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -96,11 +97,11 @@ export function LibraryPage() {
     setTimeout(() => setCopiedId((curr) => (curr === product.id ? null : curr)), 2000);
   };
 
-    const handleLaunchAR = (product) => {
-      const asset = product.assets?.[0];
-      if (!asset) return;
-      window.location.href = `/view/${product.id}?ar=true`;
-    };
+  const handleLaunchAR = (product) => {
+    const asset = product.assets?.[0];
+    if (!asset) return;
+    navigate(`/view/${product.id}?mode=ar`);
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">

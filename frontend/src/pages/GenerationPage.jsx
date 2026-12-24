@@ -27,42 +27,48 @@ export function GenerationPage() {
 
   const pollTimerRef = useRef(null);
 
-  const fetchStatus = async () => {
-    if (!id) return;
-    try {
-      const jobData = await api.getGeneration(id);
-      setJob(jobData);
-
-      // Also fetch product details if not already loaded
-      if (!product || product.id !== jobData.productId) {
-        const prodData = await api.getProduct(jobData.productId);
-        setProduct(prodData);
-      }
-
-      setError(null);
-
-      // If job is still in progress, continue polling
-      if (['QUEUED', 'PROCESSING', 'DOWNLOADING'].includes(jobData.status)) {
-        pollTimerRef.current = setTimeout(fetchStatus, 3500);
-      }
-    } catch (err) {
-      console.error('Failed to poll generation status:', err);
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Unable to fetch generation status. Will retry automatically.');
-      }
-      // Retry polling even on network hiccups
-      pollTimerRef.current = setTimeout(fetchStatus, 5000);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchStatus();
+    if (!id) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const jobData = await api.getGeneration(id);
+        if (cancelled) return;
+        setJob(jobData);
+
+        setProduct((prev) => {
+          if (!prev || prev.id !== jobData.productId) {
+            api.getProduct(jobData.productId).then((prod) => {
+              if (!cancelled) setProduct(prod);
+            }).catch(() => {});
+          }
+          return prev;
+        });
+
+        setError(null);
+
+        if (['QUEUED', 'PROCESSING', 'DOWNLOADING'].includes(jobData.status)) {
+          pollTimerRef.current = setTimeout(poll, 3500);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Failed to poll generation status:', err);
+        if (err instanceof ApiError) {
+          setError(err.message);
+        } else {
+          setError('Unable to fetch generation status. Will retry automatically.');
+        }
+        pollTimerRef.current = setTimeout(poll, 5000);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void poll();
 
     return () => {
+      cancelled = true;
       if (pollTimerRef.current) {
         clearTimeout(pollTimerRef.current);
       }

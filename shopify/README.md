@@ -1,56 +1,37 @@
-# Qibo3D — Shopify Store Integration Guide
+# Qibo3D — QIBO Shopify Store Integration Guide
 
-This guide describes how to connect your Shopify storefront to **Qibo3D** so your customers can click **"View in 3D & In Your Room"** directly on product pages.
-
----
-
-## 1. Quick Architecture Overview
-
-When a customer visits a product page:
-1. The **“View in 3D & In Your Room”** button passes the Shopify product's `id`, `title`, `image_url`, and `returnUrl` to your Qibo3D deployment (`/shopify/preview`).
-2. Qibo3D checks its PostgreSQL database for an existing 3D model corresponding to that `shopifyProductId`.
-   - **If already created:** The interactive 3D WebGL studio opens immediately with **zero duplicate AI generation calls** or token usage.
-   - **If not yet created:** Customers/merchants can trigger 3D mesh synthesis with real-time pipeline status.
-3. On compatible mobile devices (e.g. Android Chrome), clicking **“View in Room”** launches Google Scene Viewer (ARCore) for native floor placement and scaling.
-4. On desktop, a high-contrast QR code modal allows instant phone camera handoff.
-5. The **“Return to Store”** button safely returns the customer to the exact product page they came from (with open redirect prevention).
+This guide describes how to connect your **QIBO** Shopify product pages (`qibo.in`) to **Qibo3D** with two separate, lazy-loaded customer actions:
+1. **Explore in 3D** — Opens an on-demand 3D viewer modal (360° rotation, relief depth presets, frame finishes, size variants). Zero `.glb` or WebGL bytes download until clicked.
+2. **View on Your Wall** — Launches the separate Wall AR / Room Photo / QR handoff experience.
 
 ---
 
-## 2. Step-by-Step Installation into Shopify Themes
+## 1. Quick Setup in Shopify Theme
 
 ### Step A: Add the Liquid Snippet
-1. In your Shopify Admin, go to **Online Store** &rarr; **Themes**.
-2. On your active theme (e.g., **Dawn**, **Refresh**, **Spotlight**, etc.), click the **&hellip;** (Actions) menu and select **Edit code**.
-3. Under the **Snippets** folder in the left sidebar, click **Add a new snippet**.
-4. Name the snippet:
-   ```text
-   qibo3d-view-in-room
-   ```
-5. Paste the contents of [`shopify/snippets/qibo3d-view-in-room.liquid`](./snippets/qibo3d-view-in-room.liquid) into this new snippet file and click **Save**.
+1. In your Shopify Admin, go to **Online Store** → **Themes**.
+2. On your active theme, click **…** → **Edit code**.
+3. Under **Snippets**, create `qibo3d-view-in-room` (`qibo3d-view-in-room.liquid`).
+4. Paste [`shopify/snippets/qibo3d-view-in-room.liquid`](./snippets/qibo3d-view-in-room.liquid) and click **Save**.
+
+### Step B: Render on Your Product Page
+In `sections/main-product.liquid` or `snippets/buy-buttons.liquid`, render the snippet below/above your Add to Cart buttons:
+
+```liquid
+{% render 'qibo3d-view-in-room',
+  product: product,
+  qibo3d_url: 'https://formfrontend-y2kp.onrender.com',
+  qibo3d_product_id: product.metafields.qibo3d.product_id
+%}
+```
+
+- **Recommended (Direct Qibo3D Product UUID):** Store your Qibo3D product UUID in a Shopify product metafield `qibo3d.product_id`. **Explore in 3D** loads `/embed/<uuid>?autoload=1` inside an on-demand modal, and **View on Your Wall** opens `/view/<uuid>?mode=ar`.
+- **Fallback (Shopify Image Resolution):** If `qibo3d.product_id` is blank, it routes to `/shopify/preview` using `product.id`, `title`, and `featured_image`.
 
 ---
 
-### Step B: Place the Snippet on the Product Page
-Open your main product template or block:
-* For Shopify Online Store 2.0 themes (like Dawn):
-  * Open `sections/main-product.liquid` or `snippets/buy-buttons.liquid`.
-* Locate the **Add to Cart** button / `{%- form 'product' ... -%}` block.
-* Right below or above the buy buttons, add:
-  ```liquid
-  {% render 'qibo3d-view-in-room',
-    product: product,
-    qibo3d_url: 'https://your-qibo3d-app.onrender.com'
-  %}
-  ```
-  *(Replace `https://your-qibo3d-app.onrender.com` with your deployed Qibo3D URL, or `http://localhost:5173` during local testing).*
-
----
-
-### Step C: Test the Integration
-1. Go to any product page on your online store.
-2. Click **View in 3D & In Your Room**.
-   - It will open your Qibo3D preview in a new browser tab.
-   - If a model exists, it loads in full 3D interactive OrbitControls.
-   - If on Android mobile over public HTTPS, click **View in Room** to launch Google Scene Viewer.
-   - Click **Return to Store** to safely navigate back to your Shopify storefront.
+## 2. Performance & Security Best Practices
+- **Lazy Loading:** The Shopify product page renders only two lightweight HTML buttons (<3 KB). The `<model-viewer>` script and optimized `.glb` (2–5 MB Draco + WebP) load only when the customer clicks **Explore in 3D** or **View on Your Wall**.
+- **S3 + CloudFront CDN:** Configure `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `CDN_BASE_URL` on your backend so large models stream from CDN rather than PostgreSQL.
+- **Origin Protection:** Set `ALLOWED_EMBED_ORIGINS=https://www.qibo.in,https://qibo.in,https://formfrontend-y2kp.onrender.com` on the backend to restrict asset embedding if desired.
+- **iOS Quick Look:** Attach a `.usdz` companion file via **Upload .USDZ File** on the product's Viewer Details page (`POST /api/v1/assets/:id/usdz`) for native iOS Safari Quick Look.

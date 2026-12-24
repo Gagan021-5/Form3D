@@ -11,6 +11,7 @@ export const JOB_STATUS_ORDER = ['QUEUED', 'PROCESSING', 'DOWNLOADING', 'SUCCEED
 export const MODEL_FORMAT = {
     GLB: 'glb',
     GLTF: 'gltf',
+    USDZ: 'usdz',
 };
 export const MODEL_SOURCE_TYPE = {
     GENERATION: 'GENERATION',
@@ -19,6 +20,12 @@ export const MODEL_SOURCE_TYPE = {
 export const ALLOWED_MODEL_EXTENSIONS = ['.glb'];
 export const ALLOWED_MODEL_MIMES = [
     'model/gltf-binary',
+    'application/octet-stream',
+];
+export const ALLOWED_USDZ_EXTENSIONS = ['.usdz'];
+export const ALLOWED_USDZ_MIMES = [
+    'model/vnd.usdz+zip',
+    'model/usdz',
     'application/octet-stream',
 ];
 export const MAX_MODEL_UPLOAD_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB

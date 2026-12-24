@@ -1,15 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Box, Layers, Plus, Menu, X, ArrowRight, Sparkles } from 'lucide-react';
+import { Layers, Plus, Menu, X, ArrowRight } from 'lucide-react';
 
 export function Navbar() {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [prevPathname, setPrevPathname] = useState(location.pathname);
 
-  // Close mobile menu on route change
-  useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [location.pathname]);
+  if (prevPathname !== location.pathname) {
+    setPrevPathname(location.pathname);
+    if (mobileMenuOpen) setMobileMenuOpen(false);
+  }
 
   // Prevent body scroll when mobile menu is open
   useEffect(() => {

@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 import prisma from '../config/database.js';
 import {
   createProductSchema,
@@ -18,8 +20,63 @@ import { saveUploadedImage, deleteFile } from '../services/storage.service.js';
 import { createAppError } from '../middleware/error-handler.js';
 import { config } from '../config/env.js';
 import { persistModelBlobChunks, removeTemporaryModel, validateGlbFile } from '../services/model-blob.service.js';
+import { optimizeGlbFile } from '../services/model-optimizer.service.js';
+import {
+  buildAssetObjectKey,
+  deleteFromObjectStorage,
+  isObjectStorageConfigured,
+  uploadFileToObjectStorage,
+} from '../services/object-storage.service.js';
 
 const router = Router();
+
+function parseOptionalJsonField(raw: unknown): unknown {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  return raw;
+}
+
+function parseOptionalNumberField(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function toPrismaJson(
+  value: unknown
+): Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.JsonNull;
+  return value as Prisma.InputJsonValue;
+}
+
+function extractProductMetadataFromBody(body: Record<string, unknown>) {
+  const candidate = {
+    widthCm: parseOptionalNumberField(body.widthCm),
+    heightCm: parseOptionalNumberField(body.heightCm),
+    depthCm: parseOptionalNumberField(body.depthCm),
+    frameFinishes: parseOptionalJsonField(body.frameFinishes),
+    sizeVariants: parseOptionalJsonField(body.sizeVariants),
+  };
+  const parsed = createProductSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw createAppError('Invalid product dimensions or variant metadata', 400, 'VALIDATION_ERROR');
+  }
+  const data = parsed.data;
+  return {
+    ...(data.widthCm !== undefined && { widthCm: data.widthCm }),
+    ...(data.heightCm !== undefined && { heightCm: data.heightCm }),
+    ...(data.depthCm !== undefined && { depthCm: data.depthCm }),
+    ...(data.frameFinishes !== undefined && { frameFinishes: toPrismaJson(data.frameFinishes) }),
+    ...(data.sizeVariants !== undefined && { sizeVariants: toPrismaJson(data.sizeVariants) }),
+  };
+}
 
 // ─── GET /products ──────────────────────────────────────────────────
 router.get(
@@ -103,12 +160,17 @@ router.post(
   validateBody(createProductSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { name, category } = req.body;
+      const { name, category, widthCm, heightCm, depthCm, frameFinishes, sizeVariants } = req.body;
 
       const product = await prisma.product.create({
         data: {
           name: name?.trim() || 'Untitled Product',
           category: category || null,
+          ...(widthCm !== undefined && { widthCm }),
+          ...(heightCm !== undefined && { heightCm }),
+          ...(depthCm !== undefined && { depthCm }),
+          ...(frameFinishes !== undefined && { frameFinishes: toPrismaJson(frameFinishes) }),
+          ...(sizeVariants !== undefined && { sizeVariants: toPrismaJson(sizeVariants) }),
         },
       });
 
@@ -167,7 +229,7 @@ router.patch(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;
-      const { name, category } = req.body;
+      const { name, category, widthCm, heightCm, depthCm, frameFinishes, sizeVariants } = req.body;
 
       const product = await prisma.product.findUnique({
         where: { id },
@@ -182,6 +244,11 @@ router.patch(
         data: {
           ...(name !== undefined && { name: name.trim() || 'Untitled Product' }),
           ...(category !== undefined && { category }),
+          ...(widthCm !== undefined && { widthCm }),
+          ...(heightCm !== undefined && { heightCm }),
+          ...(depthCm !== undefined && { depthCm }),
+          ...(frameFinishes !== undefined && { frameFinishes: toPrismaJson(frameFinishes) }),
+          ...(sizeVariants !== undefined && { sizeVariants: toPrismaJson(sizeVariants) }),
         },
       });
 
@@ -213,13 +280,15 @@ router.delete(
         throw createAppError('Product not found', 404, 'NOT_FOUND');
       }
 
-      // Delete associated files
+      // Delete associated files and S3 objects
       if (product.sourceImagePath) {
         await deleteFile(product.sourceImagePath);
       }
 
       for (const asset of product.modelAssets) {
         await deleteFile(asset.localFilePath);
+        await deleteFromObjectStorage(asset.storageKey);
+        await deleteFromObjectStorage(asset.usdzStorageKey);
       }
 
       // Delete from database (cascades to jobs and assets)
@@ -293,7 +362,6 @@ router.post(
         data: updated,
       });
     } catch (err) {
-      // Handle multer errors
       if (err instanceof Error && err.message.includes('File too large')) {
         res.status(400).json({
           success: false,
@@ -340,11 +408,12 @@ router.get(
 );
 
 // ─── POST /products/upload-model ────────────────────────────────────
-// Direct 3D model (.glb) upload without calling Tripo or requiring product photo
+// Direct 3D model (.glb) upload with optional compression & S3 offloading
 router.post(
   '/upload-model',
   uploadModel.single('model'),
   async (req: Request, res: Response, next: NextFunction) => {
+    let optimizedFilePath: string | undefined;
     try {
       if (!req.file) {
         throw createAppError('No 3D model file provided', 400, 'NO_FILE');
@@ -359,13 +428,13 @@ router.post(
         );
       }
 
+      const metadataFields = extractProductMetadataFromBody(req.body as Record<string, unknown>);
       const rawName = (req.body.name as string | undefined)?.trim();
       const rawCategory = (req.body.category as string | undefined)?.trim().toLowerCase();
       const validCategory = (PRODUCT_CATEGORIES as readonly string[]).includes(rawCategory || '')
         ? rawCategory
         : null;
 
-      // Clean default model name from filename if not explicitly provided
       const defaultName = req.file.originalname
         .replace(/\.[^/.]+$/, '')
         .replace(/[-_]/g, ' ')
@@ -376,41 +445,87 @@ router.post(
           ? defaultName.charAt(0).toUpperCase() + defaultName.slice(1)
           : 'Untitled 3D Model');
 
-      const fileSize = req.file.size;
+      const optimization = await optimizeGlbFile(req.file.path);
+      if (optimization.outputPath !== req.file.path) {
+        optimizedFilePath = optimization.outputPath;
+      }
 
-      // A model is not usable until its database blob exists. Commit the product,
-      // asset metadata, and bytes atomically so failed blob writes cannot leave
-      // a visible asset pointing at Render's ephemeral filesystem.
+      const finalFileSize = optimization.optimizedSize || req.file.size;
+      const useObjectStorage = isObjectStorageConfigured();
+
       let product;
       let asset;
-      try {
-        ({ product, asset } = await prisma.$transaction(async (tx) => {
-          const createdProduct = await tx.product.create({
-            data: { name: finalName, category: validCategory },
-          });
-          const createdAsset = await tx.modelAsset.create({
-            data: {
-              productId: createdProduct.id,
-              generationJobId: null,
-              sourceType: 'UPLOAD',
-              localFilePath: null,
-              format: 'glb',
-              mimeType: 'model/gltf-binary',
-              fileSize,
-            },
-          });
-          await persistModelBlobChunks(tx, createdAsset.id, req.file!.path);
-          return { product: createdProduct, asset: createdAsset };
-        }, { maxWait: 10_000, timeout: 120_000 }));
-      } catch (err) {
-        throw err;
+
+      if (useObjectStorage) {
+        const createdProduct = await prisma.product.create({
+          data: { name: finalName, category: validCategory, ...metadataFields },
+        });
+        const assetId = randomUUID();
+        const storageKey = buildAssetObjectKey(createdProduct.id, assetId, 1, 'model.glb');
+        const uploaded = await uploadFileToObjectStorage(
+          optimization.outputPath,
+          storageKey,
+          'model/gltf-binary'
+        );
+        const createdAsset = await prisma.modelAsset.create({
+          data: {
+            id: assetId,
+            productId: createdProduct.id,
+            generationJobId: null,
+            sourceType: 'UPLOAD',
+            localFilePath: null,
+            format: 'glb',
+            mimeType: 'model/gltf-binary',
+            fileSize: finalFileSize,
+            originalFileSize: optimization.originalSize,
+            storageProvider: 's3',
+            storageKey: uploaded.storageKey,
+            cdnUrl: uploaded.cdnUrl,
+            assetVersion: 1,
+            compressionCodec: optimization.compressionCodec,
+            isOptimized: optimization.isOptimized,
+          },
+        });
+        product = createdProduct;
+        asset = createdAsset;
+      } else {
+        ({ product, asset } = await prisma.$transaction(
+          async (tx) => {
+            const createdProduct = await tx.product.create({
+              data: { name: finalName, category: validCategory, ...metadataFields },
+            });
+            const createdAsset = await tx.modelAsset.create({
+              data: {
+                productId: createdProduct.id,
+                generationJobId: null,
+                sourceType: 'UPLOAD',
+                localFilePath: null,
+                format: 'glb',
+                mimeType: 'model/gltf-binary',
+                fileSize: finalFileSize,
+                ...(optimization.isOptimized
+                  ? {
+                      originalFileSize: optimization.originalSize,
+                      compressionCodec: optimization.compressionCodec,
+                      isOptimized: true,
+                    }
+                  : {}),
+              },
+            });
+            await persistModelBlobChunks(tx, createdAsset.id, optimization.outputPath);
+            return { product: createdProduct, asset: createdAsset };
+          },
+          { maxWait: 10_000, timeout: 120_000 }
+        ));
       }
+
       await removeTemporaryModel(req.file.path);
+      if (optimizedFilePath) await removeTemporaryModel(optimizedFilePath);
 
       console.log(
-        `✓ Direct 3D model uploaded: "${finalName}" (${(fileSize / (1024 * 1024)).toFixed(
+        `✓ Direct 3D model uploaded: "${finalName}" (${(finalFileSize / (1024 * 1024)).toFixed(
           2
-        )} MB) -> asset ${asset.id}`
+        )} MB${optimization.isOptimized ? `, optimized from ${(optimization.originalSize / (1024 * 1024)).toFixed(2)} MB` : ''}) -> asset ${asset.id}`
       );
 
       res.status(201).json({
@@ -423,6 +538,7 @@ router.post(
       });
     } catch (err) {
       if (req.file?.path) await removeTemporaryModel(req.file.path).catch(() => undefined);
+      if (optimizedFilePath) await removeTemporaryModel(optimizedFilePath).catch(() => undefined);
       if (err instanceof Error && err.message.includes('File too large')) {
         const maxMb = Math.round((config.upload.maxModelSizeBytes || MAX_MODEL_UPLOAD_SIZE_BYTES) / (1024 * 1024));
         res.status(400).json({
@@ -455,6 +571,7 @@ router.post(
   validateParams(productIdParamSchema),
   uploadModel.single('model'),
   async (req: Request, res: Response, next: NextFunction) => {
+    let optimizedFilePath: string | undefined;
     try {
       const id = req.params.id as string;
       const product = await prisma.product.findUnique({
@@ -478,29 +595,73 @@ router.post(
         );
       }
 
-      const fileSize = req.file.size;
-
-      let asset;
-      try {
-        asset = await prisma.$transaction(async (tx) => {
-          const createdAsset = await tx.modelAsset.create({
-            data: {
-              productId: id,
-              generationJobId: null,
-              sourceType: 'UPLOAD',
-              localFilePath: null,
-              format: 'glb',
-              mimeType: 'model/gltf-binary',
-              fileSize,
-            },
-          });
-          await persistModelBlobChunks(tx, createdAsset.id, req.file!.path);
-          return createdAsset;
-        }, { maxWait: 10_000, timeout: 120_000 });
-      } catch (err) {
-        throw err;
+      const optimization = await optimizeGlbFile(req.file.path);
+      if (optimization.outputPath !== req.file.path) {
+        optimizedFilePath = optimization.outputPath;
       }
+
+      const fileSize = optimization.optimizedSize || req.file.size;
+      const nextVersion = (product.modelAssets[0]?.assetVersion ?? 0) + 1;
+      let asset;
+
+      if (isObjectStorageConfigured()) {
+        const assetId = randomUUID();
+        const storageKey = buildAssetObjectKey(id, assetId, nextVersion, 'model.glb');
+        const uploaded = await uploadFileToObjectStorage(
+          optimization.outputPath,
+          storageKey,
+          'model/gltf-binary'
+        );
+        asset = await prisma.modelAsset.create({
+          data: {
+            id: assetId,
+            productId: id,
+            generationJobId: null,
+            sourceType: 'UPLOAD',
+            localFilePath: null,
+            format: 'glb',
+            mimeType: 'model/gltf-binary',
+            fileSize,
+            originalFileSize: optimization.originalSize,
+            storageProvider: 's3',
+            storageKey: uploaded.storageKey,
+            cdnUrl: uploaded.cdnUrl,
+            assetVersion: nextVersion,
+            compressionCodec: optimization.compressionCodec,
+            isOptimized: optimization.isOptimized,
+          },
+        });
+      } else {
+        asset = await prisma.$transaction(
+          async (tx) => {
+            const createdAsset = await tx.modelAsset.create({
+              data: {
+                productId: id,
+                generationJobId: null,
+                sourceType: 'UPLOAD',
+                localFilePath: null,
+                format: 'glb',
+                mimeType: 'model/gltf-binary',
+                fileSize,
+                assetVersion: nextVersion,
+                ...(optimization.isOptimized
+                  ? {
+                      originalFileSize: optimization.originalSize,
+                      compressionCodec: optimization.compressionCodec,
+                      isOptimized: true,
+                    }
+                  : {}),
+              },
+            });
+            await persistModelBlobChunks(tx, createdAsset.id, optimization.outputPath);
+            return createdAsset;
+          },
+          { maxWait: 10_000, timeout: 120_000 }
+        );
+      }
+
       await removeTemporaryModel(req.file.path);
+      if (optimizedFilePath) await removeTemporaryModel(optimizedFilePath);
 
       res.status(201).json({
         success: true,
@@ -511,6 +672,7 @@ router.post(
       });
     } catch (err) {
       if (req.file?.path) await removeTemporaryModel(req.file.path).catch(() => undefined);
+      if (optimizedFilePath) await removeTemporaryModel(optimizedFilePath).catch(() => undefined);
       if (err instanceof Error && err.message.includes('File too large')) {
         const maxMb = Math.round((config.upload.maxModelSizeBytes || MAX_MODEL_UPLOAD_SIZE_BYTES) / (1024 * 1024));
         res.status(400).json({

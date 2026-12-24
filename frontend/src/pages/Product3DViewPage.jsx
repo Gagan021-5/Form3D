@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
-import { AlertCircle, ArrowLeft, Loader2, ShoppingBag } from 'lucide-react';
+import { WallARModal } from '../components/WallARModal.jsx';
+import { AlertCircle, ArrowLeft, Camera, Loader2, ShoppingBag } from 'lucide-react';
 
 function getSafeReturnUrl(rawUrl) {
   if (!rawUrl) return null;
@@ -21,30 +22,30 @@ export function Product3DViewPage() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const safeReturnUrl = getSafeReturnUrl(searchParams.get('returnUrl'));
+  const startInAR = searchParams.get('mode') === 'ar' || searchParams.get('ar') === 'true';
+  const autoload = searchParams.get('autoload') !== '0';
 
-  const [product, setProduct] = useState(null);
-  const [asset, setAsset] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [product, setProduct] = useState(() =>
+    id === 'demo' ? { id: 'demo', name: 'Contemporary Armchair', isDemo: true } : null
+  );
+  const [asset, setAsset] = useState(() => (id === 'demo' ? { id: 'demo-asset' } : null));
+  const [loading, setLoading] = useState(() => id !== 'demo');
   const [error, setError] = useState(null);
+  const [showWallAR, setShowWallAR] = useState(startInAR);
+  const [selectedFinish, setSelectedFinish] = useState(null);
+  const [selectedSize, setSelectedSize] = useState(null);
 
   useEffect(() => {
-    if (!id) return;
-
-    if (id === 'demo') {
-      setProduct({ id: 'demo', name: 'Contemporary Armchair', isDemo: true });
-      setAsset({ id: 'demo-asset' });
-      setLoading(false);
-      return;
-    }
+    if (!id || id === 'demo') return;
 
     let cancelled = false;
     const loadProduct = async () => {
       try {
-        setLoading(true);
-        setError(null);
         const data = await api.getProduct(id);
         if (cancelled) return;
         setProduct(data);
+        setSelectedFinish(data.frameFinishes?.[0] || null);
+        setSelectedSize(data.sizeVariants?.[0] || null);
         if (data.assets && data.assets.length > 0) {
           setAsset(data.assets[0]);
         } else {
@@ -106,7 +107,23 @@ export function Product3DViewPage() {
   }
 
   const modelServeUrl =
-    asset.id === 'demo-asset' ? '/models/sample-product.glb' : api.getAssetServeUrl(asset.id);
+    asset.id === 'demo-asset' ? '/models/sample-product.glb' : api.getAssetServeUrl(asset);
+  const usdzUrl = asset.id === 'demo-asset' ? null : api.getAssetUsdzUrl(asset);
+  const posterUrl = product.sourceImagePath ? api.getProductImageUrl(product.id) : asset.posterUrl || null;
+
+  const baseDimensions =
+    product.widthCm && product.heightCm
+      ? { widthCm: product.widthCm, heightCm: product.heightCm, depthCm: product.depthCm ?? null }
+      : null;
+
+  const activeDimensions =
+    selectedSize?.widthCm && selectedSize?.heightCm
+      ? {
+          widthCm: selectedSize.widthCm,
+          heightCm: selectedSize.heightCm,
+          depthCm: selectedSize.depthCm ?? baseDimensions?.depthCm ?? null,
+        }
+      : baseDimensions;
 
   return (
     <div className="h-[100dvh] w-full flex flex-col bg-[#F1F5F9]">
@@ -124,9 +141,15 @@ export function Product3DViewPage() {
           )}
           <h1 className="text-sm font-bold text-forma-text truncate">{product.name}</h1>
         </div>
-        <span className="text-[11px] font-semibold text-forma-accent bg-forma-accent/10 px-2.5 py-1 rounded-full shrink-0">
-          Interactive 3D
-        </span>
+
+        <button
+          type="button"
+          onClick={() => setShowWallAR(true)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shrink-0"
+        >
+          <Camera className="w-3.5 h-3.5" />
+          <span>View on Your Wall</span>
+        </button>
       </header>
 
       {/* Dedicated Full-Viewport 3D View */}
@@ -134,11 +157,33 @@ export function Product3DViewPage() {
         <ModelViewer
           key={asset.id}
           modelUrl={modelServeUrl}
+          posterUrl={posterUrl}
           productName={product.name}
-          enableAR={true}
+          lazyLoad={!autoload}
+          baseDimensions={baseDimensions}
+          frameFinishes={product.frameFinishes || null}
+          sizeVariants={product.sizeVariants || null}
+          selectedFinish={selectedFinish}
+          selectedSize={selectedSize}
+          onSelectFinish={setSelectedFinish}
+          onSelectSize={setSelectedSize}
           className="h-full rounded-2xl"
         />
       </div>
+
+      {/* Dedicated Wall AR Modal */}
+      <WallARModal
+        isOpen={showWallAR}
+        onClose={() => setShowWallAR(false)}
+        modelUrl={modelServeUrl}
+        usdzUrl={usdzUrl}
+        posterUrl={posterUrl}
+        productName={product.name}
+        dimensions={activeDimensions}
+        baseDimensions={baseDimensions}
+        selectedFinish={selectedFinish}
+        arShareUrl={`${window.location.origin}/view/${product.id}?mode=ar`}
+      />
     </div>
   );
 }

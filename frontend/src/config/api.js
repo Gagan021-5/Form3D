@@ -1,12 +1,5 @@
 /**
- * Forma3D Centralized API Configuration & Endpoints Registry
- *
- * FOR RENDER / PRODUCTION DEPLOYMENT:
- * Set a single environment variable in Render Static Site dashboard:
- *   VITE_API_URL=https://your-backend-service.onrender.com
- *
- * In local development, if VITE_API_URL is unset, it automatically defaults to '/api/v1'
- * which is routed through Vite's local dev server proxy to http://localhost:4000.
+ * Qibo3D Centralized API Configuration & Endpoints Registry
  */
 
 const rawApiUrl = import.meta.env?.VITE_API_URL || '';
@@ -15,21 +8,15 @@ function resolveApiOrigin() {
   if (rawApiUrl) {
     return rawApiUrl.replace(/\/+$/, '');
   }
-  // Automatic fallback for Render deployment when VITE_API_URL was not set during build
   if (typeof window !== 'undefined' && window.location.hostname.includes('onrender.com')) {
     return 'https://formback-69en.onrender.com';
   }
-  // Local development fallback (Vite proxy to localhost:4000)
   return '';
 }
 
-// Base origin (e.g. "https://formback-69en.onrender.com" or empty string for local proxy)
 export const API_ORIGIN = resolveApiOrigin();
-
-// Base API v1 URL
 export const API_BASE_URL = API_ORIGIN ? `${API_ORIGIN}/api/v1` : '/api/v1';
 
-// Centralized REST API Endpoints Registry
 export const ENDPOINTS = {
   // Products
   products: (query = '') => `${API_BASE_URL}/products${query ? `?${query}` : ''}`,
@@ -49,7 +36,10 @@ export const ENDPOINTS = {
 
   // Model Assets
   assetDownload: (id) => `${API_BASE_URL}/assets/${id}/download`,
-  assetServe: (id) => `${API_BASE_URL}/assets/${id}/serve`,
+  assetServe: (id, version) =>
+    `${API_BASE_URL}/assets/${id}/serve${version ? `?v=${encodeURIComponent(version)}` : ''}`,
+  assetUsdz: (id) => `${API_BASE_URL}/assets/${id}/usdz`,
+  uploadAssetUsdz: (id) => `${API_BASE_URL}/assets/${id}/usdz`,
   deleteAsset: (id) => `${API_BASE_URL}/assets/${id}`,
 
   // Shopify Integration

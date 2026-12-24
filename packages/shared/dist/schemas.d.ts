@@ -1,27 +1,228 @@
 import { z } from 'zod';
-export declare const PRODUCT_CATEGORIES: readonly ["furniture", "electronics", "apparel", "jewelry", "footwear", "packaging", "toys", "automotive", "food", "other"];
+export declare const PRODUCT_CATEGORIES: readonly ["wall-art", "furniture", "electronics", "apparel", "jewelry", "footwear", "packaging", "toys", "automotive", "food", "other"];
 export declare const ALLOWED_IMAGE_MIMES: readonly ["image/jpeg", "image/png", "image/webp"];
 export declare const ALLOWED_IMAGE_EXTENSIONS: readonly [".jpg", ".jpeg", ".png", ".webp"];
 export declare const MAX_UPLOAD_SIZE_BYTES: number;
+export declare const frameFinishSchema: z.ZodObject<{
+    id: z.ZodString;
+    name: z.ZodString;
+    hex: z.ZodString;
+    roughness: z.ZodOptional<z.ZodNumber>;
+    metalness: z.ZodOptional<z.ZodNumber>;
+    variantName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    name: string;
+    hex: string;
+    roughness?: number | undefined;
+    metalness?: number | undefined;
+    variantName?: string | null | undefined;
+}, {
+    id: string;
+    name: string;
+    hex: string;
+    roughness?: number | undefined;
+    metalness?: number | undefined;
+    variantName?: string | null | undefined;
+}>;
+export declare const sizeVariantSchema: z.ZodObject<{
+    id: z.ZodString;
+    label: z.ZodString;
+    widthCm: z.ZodNumber;
+    heightCm: z.ZodNumber;
+    depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    label: string;
+    widthCm: number;
+    heightCm: number;
+    depthCm?: number | null | undefined;
+}, {
+    id: string;
+    label: string;
+    widthCm: number;
+    heightCm: number;
+    depthCm?: number | null | undefined;
+}>;
 export declare const createProductSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
-    category: z.ZodOptional<z.ZodNullable<z.ZodEnum<["furniture", "electronics", "apparel", "jewelry", "footwear", "packaging", "toys", "automotive", "food", "other"]>>>;
+    category: z.ZodOptional<z.ZodNullable<z.ZodEnum<["wall-art", "furniture", "electronics", "apparel", "jewelry", "footwear", "packaging", "toys", "automotive", "food", "other"]>>>;
+    widthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    heightCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    frameFinishes: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+        hex: z.ZodString;
+        roughness: z.ZodOptional<z.ZodNumber>;
+        metalness: z.ZodOptional<z.ZodNumber>;
+        variantName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }, {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }>, "many">>>;
+    sizeVariants: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        label: z.ZodString;
+        widthCm: z.ZodNumber;
+        heightCm: z.ZodNumber;
+        depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }, {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }>, "many">>>;
 }, "strip", z.ZodTypeAny, {
     name?: string | undefined;
-    category?: "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    widthCm?: number | null | undefined;
+    heightCm?: number | null | undefined;
+    depthCm?: number | null | undefined;
+    category?: "wall-art" | "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    frameFinishes?: {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }[] | null | undefined;
+    sizeVariants?: {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }[] | null | undefined;
 }, {
     name?: string | undefined;
-    category?: "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    widthCm?: number | null | undefined;
+    heightCm?: number | null | undefined;
+    depthCm?: number | null | undefined;
+    category?: "wall-art" | "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    frameFinishes?: {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }[] | null | undefined;
+    sizeVariants?: {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }[] | null | undefined;
 }>;
 export declare const updateProductSchema: z.ZodObject<{
     name: z.ZodOptional<z.ZodString>;
-    category: z.ZodOptional<z.ZodNullable<z.ZodEnum<["furniture", "electronics", "apparel", "jewelry", "footwear", "packaging", "toys", "automotive", "food", "other"]>>>;
+    category: z.ZodOptional<z.ZodNullable<z.ZodEnum<["wall-art", "furniture", "electronics", "apparel", "jewelry", "footwear", "packaging", "toys", "automotive", "food", "other"]>>>;
+    widthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    heightCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    frameFinishes: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+        hex: z.ZodString;
+        roughness: z.ZodOptional<z.ZodNumber>;
+        metalness: z.ZodOptional<z.ZodNumber>;
+        variantName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }, {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }>, "many">>>;
+    sizeVariants: z.ZodOptional<z.ZodNullable<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        label: z.ZodString;
+        widthCm: z.ZodNumber;
+        heightCm: z.ZodNumber;
+        depthCm: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    }, "strip", z.ZodTypeAny, {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }, {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }>, "many">>>;
 }, "strip", z.ZodTypeAny, {
     name?: string | undefined;
-    category?: "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    widthCm?: number | null | undefined;
+    heightCm?: number | null | undefined;
+    depthCm?: number | null | undefined;
+    category?: "wall-art" | "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    frameFinishes?: {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }[] | null | undefined;
+    sizeVariants?: {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }[] | null | undefined;
 }, {
     name?: string | undefined;
-    category?: "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    widthCm?: number | null | undefined;
+    heightCm?: number | null | undefined;
+    depthCm?: number | null | undefined;
+    category?: "wall-art" | "furniture" | "electronics" | "apparel" | "jewelry" | "footwear" | "packaging" | "toys" | "automotive" | "food" | "other" | null | undefined;
+    frameFinishes?: {
+        id: string;
+        name: string;
+        hex: string;
+        roughness?: number | undefined;
+        metalness?: number | undefined;
+        variantName?: string | null | undefined;
+    }[] | null | undefined;
+    sizeVariants?: {
+        id: string;
+        label: string;
+        widthCm: number;
+        heightCm: number;
+        depthCm?: number | null | undefined;
+    }[] | null | undefined;
 }>;
 export declare const productIdParamSchema: z.ZodObject<{
     id: z.ZodString;

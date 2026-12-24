@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api.js';
 import { ModelViewer } from '../components/ModelViewer.jsx';
+import { WallARModal } from '../components/WallARModal.jsx';
 import {
   ArrowLeft,
   Sparkles,
@@ -10,118 +11,124 @@ import {
   CheckCircle2,
   RotateCcw,
   ShoppingBag,
-  ExternalLink,
-  Layers,
-  Maximize2,
+  Camera,
+  Box,
 } from 'lucide-react';
 
 export function ShopifyPreviewPage() {
   const [searchParams] = useSearchParams();
 
-  // Extract untrusted query parameters
   const rawImage = searchParams.get('image') || '';
   const rawTitle = searchParams.get('title') || '';
   const rawProductId = searchParams.get('productId') || '';
   const rawReturnUrl = searchParams.get('returnUrl') || '';
+  const initialMode = searchParams.get('mode') || '3d';
 
-  // Sanitized state
-  const [sanitizedTitle, setSanitizedTitle] = useState('');
-  const [validatedImageUrl, setValidatedImageUrl] = useState('');
-  const [shopifyProductId, setShopifyProductId] = useState('');
+  const parsedInput = useMemo(() => {
+    const trimmedId = rawProductId.trim();
+    if (!trimmedId) {
+      return {
+        error: 'Missing Shopify Product ID. Please ensure your Shopify theme passes productId.',
+        shopifyProductId: '',
+        sanitizedTitle: '',
+        validatedImageUrl: '',
+      };
+    }
+    const cleanTitle = rawTitle.trim() || 'Shopify Product';
+    if (!rawImage) {
+      return {
+        error: 'No product image was provided from Shopify.',
+        shopifyProductId: trimmedId,
+        sanitizedTitle: cleanTitle,
+        validatedImageUrl: '',
+      };
+    }
+    try {
+      const parsed = new URL(rawImage);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return {
+          error: 'Unsupported image protocol. Only HTTP and HTTPS images can be converted to 3D.',
+          shopifyProductId: trimmedId,
+          sanitizedTitle: cleanTitle,
+          validatedImageUrl: '',
+        };
+      }
+      return {
+        error: null,
+        shopifyProductId: trimmedId,
+        sanitizedTitle: cleanTitle,
+        validatedImageUrl: parsed.toString(),
+      };
+    } catch {
+      return {
+        error: 'Invalid product image URL supplied by Shopify.',
+        shopifyProductId: trimmedId,
+        sanitizedTitle: cleanTitle,
+        validatedImageUrl: '',
+      };
+    }
+  }, [rawImage, rawTitle, rawProductId]);
+
+  const { shopifyProductId, sanitizedTitle, validatedImageUrl } = parsedInput;
   const [safeReturnUrl, setSafeReturnUrl] = useState(null);
 
   // Resolution & Generation states
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(() => !parsedInput.error);
+  const [error, setError] = useState(() => parsedInput.error);
   const [isGenerating, setIsGenerating] = useState(false);
   const [productData, setProductData] = useState(null);
   const [jobData, setJobData] = useState(null);
   const [assetData, setAssetData] = useState(null);
+  const [showWallAR, setShowWallAR] = useState(() => initialMode === 'ar');
 
   const pollIntervalRef = useRef(null);
 
-  // ─── Step 1: Input Validation ────────────────────────────────────
+  // ─── Resolve Product Mapping (Prevents Duplicates) ─────────
   useEffect(() => {
-    // Validate productId
-    const trimmedId = rawProductId.trim();
-    if (!trimmedId) {
-      setError('Missing Shopify Product ID. Please ensure your Shopify theme passes productId.');
-      setLoading(false);
-      return;
-    }
-    setShopifyProductId(trimmedId);
-
-    // Sanitize title
-    const cleanTitle = rawTitle.trim() || 'Shopify Product';
-    setSanitizedTitle(cleanTitle);
-
-    // Validate image URL (must be valid HTTP/HTTPS)
-    if (!rawImage) {
-      setError('No product image was provided from Shopify.');
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const parsed = new URL(rawImage);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        setError('Unsupported image protocol. Only HTTP and HTTPS images can be converted to 3D.');
-        setLoading(false);
-        return;
-      }
-      setValidatedImageUrl(parsed.toString());
-    } catch {
-      setError('Invalid product image URL supplied by Shopify.');
-      setLoading(false);
-      return;
-    }
-  }, [rawImage, rawTitle, rawProductId]);
-
-  // ─── Step 2: Resolve Product Mapping (Prevents Duplicates) ─────────
-  const resolveMapping = useCallback(async () => {
     if (!shopifyProductId || !validatedImageUrl) return;
+    let cancelled = false;
 
-    try {
-      setLoading(true);
-      setError(null);
+    const runResolve = async () => {
+      try {
+        const res = await api.resolveShopifyProduct({
+          shopifyProductId,
+          title: sanitizedTitle,
+          imageUrl: validatedImageUrl,
+          returnUrl: rawReturnUrl || undefined,
+        });
+        if (cancelled) return;
 
-      const res = await api.resolveShopifyProduct({
-        shopifyProductId,
-        title: sanitizedTitle,
-        imageUrl: validatedImageUrl,
-        returnUrl: rawReturnUrl || undefined,
-      });
-
-      if (res.safeReturnUrl) {
-        setSafeReturnUrl(res.safeReturnUrl);
-      }
-
-      if (res.status === 'existing' && res.data) {
-        setProductData(res.data);
-        if (res.data.latestJob) {
-          setJobData(res.data.latestJob);
+        if (res.safeReturnUrl) {
+          setSafeReturnUrl(res.safeReturnUrl);
         }
-        if (res.data.assets && res.data.assets.length > 0) {
-          setAssetData(res.data.assets[0]);
+
+        if (res.status === 'existing' && res.data) {
+          setProductData(res.data);
+          if (res.data.latestJob) {
+            setJobData(res.data.latestJob);
+          }
+          if (res.data.assets && res.data.assets.length > 0) {
+            setAssetData(res.data.assets[0]);
+          }
         }
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Failed to resolve Shopify product:', err);
+        if (err instanceof ApiError) {
+          setError(err.message);
+        } else {
+          setError('Unable to connect to Qibo3D server. Please verify your connection.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch (err) {
-      console.error('Failed to resolve Shopify product:', err);
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('Unable to connect to Qibo3D server. Please verify your connection.');
-      }
-    } finally {
-      setLoading(false);
-    }
+    };
+
+    void runResolve();
+    return () => {
+      cancelled = true;
+    };
   }, [shopifyProductId, validatedImageUrl, sanitizedTitle, rawReturnUrl]);
-
-  useEffect(() => {
-    if (shopifyProductId && validatedImageUrl) {
-      resolveMapping();
-    }
-  }, [shopifyProductId, validatedImageUrl, resolveMapping]);
 
   // ─── Step 3: Poll In-Progress Generation ───────────────────────────
   useEffect(() => {
@@ -282,8 +289,10 @@ export function ShopifyPreviewPage() {
           <div className="lg:col-span-2 space-y-4">
             <div className="h-[460px] sm:h-[540px] w-full">
               <ModelViewer
-                modelUrl={api.getAssetServeUrl(assetData.id)}
+                modelUrl={api.getAssetServeUrl(assetData)}
+                posterUrl={validatedImageUrl}
                 productName={sanitizedTitle}
+                lazyLoad={initialMode !== '3d'}
                 onDownload={() => {
                   const link = document.createElement('a');
                   link.href = api.getAssetDownloadUrl(assetData.id);
@@ -293,7 +302,6 @@ export function ShopifyPreviewPage() {
                   document.body.removeChild(link);
                 }}
                 className="h-full"
-                enableAR={true}
               />
             </div>
           </div>
@@ -334,28 +342,26 @@ export function ShopifyPreviewPage() {
                 </div>
               </div>
 
-              {/* Action Buttons */}
+              {/* Two Separate Actions: Explore in 3D & View on Your Wall */}
               <div className="space-y-2 pt-2">
-                <button
-                  onClick={() => {
-                    const arButton = document.querySelector('button[title*="View in Your Room"]');
-                    if (arButton) arButton.click();
-                    else window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="w-full py-3 rounded-xl font-bold text-xs bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-forma flex items-center justify-center gap-2"
-                >
-                  <Maximize2 className="w-4 h-4" />
-                  <span>View in Your Room (AR)</span>
-                </button>
-
                 {productData?.productId && (
                   <Link
                     to={`/view/${productData.productId}${safeReturnUrl ? `?returnUrl=${encodeURIComponent(safeReturnUrl)}` : ''}`}
-                    className="w-full py-2.5 rounded-xl font-semibold text-xs border border-forma-border bg-forma-surface hover:bg-forma-muted text-forma-text transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-3 rounded-xl font-bold text-xs bg-forma-accent hover:bg-forma-accent-hover text-white transition-all shadow-forma flex items-center justify-center gap-2"
                   >
-                    <span>Open Fullscreen 3D View</span>
+                    <Box className="w-4 h-4" />
+                    <span>Explore in 3D</span>
                   </Link>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowWallAR(true)}
+                  className="w-full py-3 rounded-xl font-bold text-xs bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-forma flex items-center justify-center gap-2"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>View on Your Wall</span>
+                </button>
 
                 {safeReturnUrl && (
                   <a
@@ -370,13 +376,29 @@ export function ShopifyPreviewPage() {
             </div>
 
             <div className="bg-forma-muted rounded-2xl border border-forma-border p-4 text-[11px] text-forma-text-secondary leading-relaxed space-y-1">
-              <p className="font-semibold text-forma-text">About Room Placement (AR):</p>
+              <p className="font-semibold text-forma-text">3D &amp; Wall Preview:</p>
               <p>
-                On Android (WebXR / Scene Viewer) and iPhone (Apple AR Quick Look), tap View in Your Room to anchor this 3D piece in real space on your wall or floor.
+                Explore 360° depth and relief in 3D, or open View on Your Wall for WebXR/Quick Look AR or room photo placement.
               </p>
             </div>
           </div>
         </div>
+      )}
+
+      {isModelReady && (
+        <WallARModal
+          isOpen={showWallAR}
+          onClose={() => setShowWallAR(false)}
+          modelUrl={api.getAssetServeUrl(assetData)}
+          usdzUrl={api.getAssetUsdzUrl(assetData)}
+          posterUrl={validatedImageUrl}
+          productName={sanitizedTitle}
+          arShareUrl={
+            productData?.productId
+              ? `${window.location.origin}/view/${productData.productId}?mode=ar`
+              : null
+          }
+        />
       )}
 
       {/* ─── State 2: Generation In Progress ────────────────────────── */}

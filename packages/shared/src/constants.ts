@@ -14,6 +14,7 @@ export const JOB_STATUS_ORDER = ['QUEUED', 'PROCESSING', 'DOWNLOADING', 'SUCCEED
 export const MODEL_FORMAT = {
   GLB: 'glb',
   GLTF: 'gltf',
+  USDZ: 'usdz',
 } as const;
 
 export const MODEL_SOURCE_TYPE = {
@@ -26,6 +27,14 @@ export const ALLOWED_MODEL_MIMES = [
   'model/gltf-binary',
   'application/octet-stream',
 ] as const;
+
+export const ALLOWED_USDZ_EXTENSIONS = ['.usdz'] as const;
+export const ALLOWED_USDZ_MIMES = [
+  'model/vnd.usdz+zip',
+  'model/usdz',
+  'application/octet-stream',
+] as const;
+
 export const MAX_MODEL_UPLOAD_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB
 
 export const TRIPO_PROVIDER_NAME = 'tripo' as const;

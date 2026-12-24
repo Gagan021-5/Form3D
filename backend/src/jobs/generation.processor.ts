@@ -2,6 +2,14 @@ import prisma from '../config/database.js';
 import { config } from '../config/env.js';
 import { tripoProvider, TripoApiError } from '../providers/tripo.provider.js';
 import { saveModelFile } from '../services/storage.service.js';
+import { optimizeGlbFile } from '../services/model-optimizer.service.js';
+import { persistModelBlobChunks, removeTemporaryModel } from '../services/model-blob.service.js';
+import {
+  buildAssetObjectKey,
+  isObjectStorageConfigured,
+  uploadFileToObjectStorage,
+} from '../services/object-storage.service.js';
+import { randomUUID } from 'crypto';
 import fsp from 'fs/promises';
 
 // Track active polling intervals
@@ -178,22 +186,56 @@ async function downloadAndStoreModel(
 
     // Download the model
     const modelBuffer = await tripoProvider.downloadModel(modelUrl);
-    const { relativePath, fileSize } = await saveModelFile(modelBuffer, 'glb');
+    const { relativePath, absolutePath, fileSize } = await saveModelFile(modelBuffer, 'glb');
 
-    // Create model asset record
-    const asset = await prisma.modelAsset.create({
-      data: {
-        productId: job.productId,
-        generationJobId: jobId,
-        localFilePath: relativePath,
-        format: 'glb',
-        mimeType: 'model/gltf-binary',
-        fileSize,
-      },
-    });
-    await prisma.modelAssetBlob.create({
-      data: { assetId: asset.id, data: Uint8Array.from(modelBuffer) },
-    });
+    const optimization = await optimizeGlbFile(absolutePath);
+    const finalPath = optimization.outputPath;
+    const finalSize = optimization.optimizedSize || fileSize;
+
+    if (isObjectStorageConfigured()) {
+      const assetId = randomUUID();
+      const storageKey = buildAssetObjectKey(job.productId, assetId, 1, 'model.glb');
+      const uploaded = await uploadFileToObjectStorage(finalPath, storageKey, 'model/gltf-binary');
+      await prisma.modelAsset.create({
+        data: {
+          id: assetId,
+          productId: job.productId,
+          generationJobId: jobId,
+          localFilePath: relativePath,
+          format: 'glb',
+          mimeType: 'model/gltf-binary',
+          fileSize: finalSize,
+          originalFileSize: fileSize,
+          storageProvider: 's3',
+          storageKey: uploaded.storageKey,
+          cdnUrl: uploaded.cdnUrl,
+          assetVersion: 1,
+          compressionCodec: optimization.compressionCodec,
+          isOptimized: optimization.isOptimized,
+        },
+      });
+    } else {
+      await prisma.$transaction(async (tx) => {
+        const asset = await tx.modelAsset.create({
+          data: {
+            productId: job.productId,
+            generationJobId: jobId,
+            localFilePath: relativePath,
+            format: 'glb',
+            mimeType: 'model/gltf-binary',
+            fileSize: finalSize,
+            originalFileSize: fileSize,
+            compressionCodec: optimization.compressionCodec,
+            isOptimized: optimization.isOptimized,
+          },
+        });
+        await persistModelBlobChunks(tx, asset.id, finalPath);
+      });
+    }
+
+    if (finalPath !== absolutePath) {
+      await removeTemporaryModel(finalPath);
+    }
 
     // Mark job as succeeded
     await prisma.generationJob.update({
@@ -206,7 +248,7 @@ async function downloadAndStoreModel(
     });
 
     console.log(
-      `[JobProcessor] Job ${jobId} completed successfully. Model saved to ${relativePath} and PostgreSQL.`
+      `[JobProcessor] Job ${jobId} completed successfully (${(finalSize / (1024 * 1024)).toFixed(2)} MB).`
     );
   } catch (err) {
     const errorMessage =

@@ -79,9 +79,27 @@ async function main() {
               PRIMARY KEY ("asset_id", "chunk_index")
             );
 
+            IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'products') THEN
+              ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "width_cm" DOUBLE PRECISION;
+              ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "height_cm" DOUBLE PRECISION;
+              ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "depth_cm" DOUBLE PRECISION;
+              ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "frame_finishes" JSONB;
+              ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "size_variants" JSONB;
+            END IF;
+
             IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'model_assets') THEN
               ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "source_type" VARCHAR(20) DEFAULT 'GENERATION';
               ALTER TABLE "model_assets" ALTER COLUMN "generation_job_id" DROP NOT NULL;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "original_file_size" INTEGER;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "storage_provider" VARCHAR(20) DEFAULT 'postgres';
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "storage_key" TEXT;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "cdn_url" TEXT;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "usdz_storage_key" TEXT;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "usdz_url" TEXT;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "poster_url" TEXT;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "asset_version" INTEGER NOT NULL DEFAULT 1;
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "compression_codec" VARCHAR(40);
+              ALTER TABLE "model_assets" ADD COLUMN IF NOT EXISTS "is_optimized" BOOLEAN NOT NULL DEFAULT FALSE;
             END IF;
           END $$;
         `);
