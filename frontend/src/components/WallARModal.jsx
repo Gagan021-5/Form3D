@@ -7,6 +7,7 @@ import {
   formatInchesAndCm,
   formatVariantPrice,
   measureModelBounds,
+  measureProjectedBoxPx,
   resolveAbsoluteUrl,
   syncSelectedSizeToStorefront,
 } from '../utils/modelViewerHelpers.js';
@@ -34,6 +35,7 @@ export function WallARModal({
   const [arStatus, setArStatus] = useState('idle');
   const [arMessage, setArMessage] = useState(null);
   const [liveBounds, setLiveBounds] = useState(null);
+  const [projectedPx, setProjectedPx] = useState(null);
   const [internalSize, setInternalSize] = useState(null);
 
   const viewerRef = useRef(null);
@@ -83,6 +85,7 @@ export function WallARModal({
     setArStatus('idle');
     setArMessage(null);
     setLiveBounds(null);
+    setProjectedPx(null);
     onClose();
   };
 
@@ -102,6 +105,9 @@ export function WallARModal({
         applyFrameFinishToModelViewer(viewer, selectedFinish);
       }
       setLiveBounds(measureModelBounds(viewer, activeDimensions));
+      requestAnimationFrame(() => {
+        setProjectedPx(measureProjectedBoxPx(viewer));
+      });
 
       if (arSupported && !autoLaunchedRef.current) {
         autoLaunchedRef.current = true;
@@ -125,6 +131,9 @@ export function WallARModal({
         setArStatus('started');
         setArMessage(null);
         setLiveBounds(measureModelBounds(viewer, activeDimensions));
+      requestAnimationFrame(() => {
+        setProjectedPx(measureProjectedBoxPx(viewer));
+      });
       } else if (status === 'failed') {
         setArStatus('failed');
         setArMessage(
@@ -133,11 +142,24 @@ export function WallARModal({
       }
     };
 
+    const onCameraChange = () => {
+      const nextPx = measureProjectedBoxPx(viewer);
+      if (nextPx) {
+        setProjectedPx((prev) =>
+          prev && prev.widthPx === nextPx.widthPx && prev.heightPx === nextPx.heightPx
+            ? prev
+            : nextPx
+        );
+      }
+    };
+
     viewer.addEventListener('load', onLoad);
     viewer.addEventListener('ar-status', onARStatus);
+    viewer.addEventListener('camera-change', onCameraChange);
     return () => {
       viewer.removeEventListener('load', onLoad);
       viewer.removeEventListener('ar-status', onARStatus);
+      viewer.removeEventListener('camera-change', onCameraChange);
     };
   }, [isOpen, viewerReady, activeDimensions, baseDimensions, hasRealDimensions, selectedFinish]);
 
@@ -247,6 +269,7 @@ export function WallARModal({
               <span slot="ar-button" className="hidden" />
               <LiveDimensionHotspots
                 bounds={liveBounds}
+                projectedPx={projectedPx}
                 visible={true}
                 sizeVariants={arStatus === 'started' ? sizeVariants : null}
                 activeSizeId={activeSize?.id}
@@ -268,10 +291,14 @@ export function WallARModal({
             </div>
           )}
 
-          {formattedDim && (
-            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-emerald-400/80 text-emerald-300 font-mono text-[11px] font-bold shadow-md">
+          {(formattedDim || liveBounds) && (
+            <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/85 border border-white/85 text-white font-mono text-[11px] font-bold shadow-md">
               <span>
-                {formattedDim.inchesLabel} &bull; {formattedDim.cmLabel}
+                ({Math.round(activeDimensions?.widthCm ?? liveBounds?.widthCm)} ×{' '}
+                {Math.round(activeDimensions?.heightCm ?? liveBounds?.heightCm)})
+                {projectedPx?.widthPx && projectedPx?.heightPx
+                  ? ` • ${projectedPx.widthPx} × ${projectedPx.heightPx} px`
+                  : ''}
               </span>
             </div>
           )}

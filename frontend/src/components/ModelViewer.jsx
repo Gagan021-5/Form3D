@@ -21,6 +21,7 @@ import {
   formatInchesAndCm,
   formatVariantPrice,
   measureModelBounds,
+  measureProjectedBoxPx,
   resolveAbsoluteUrl,
   syncSelectedSizeToStorefront,
   VIEW_PRESETS,
@@ -57,6 +58,7 @@ export function ModelViewer({
   const [activePreset, setActivePreset] = useState('relief');
   const [showBounds, setShowBounds] = useState(true);
   const [liveBounds, setLiveBounds] = useState(null);
+  const [projectedPx, setProjectedPx] = useState(null);
 
   // Local fallback variation selection if parent does not control it
   const [internalFinish, setInternalFinish] = useState(null);
@@ -119,6 +121,20 @@ export function ModelViewer({
         applyFrameFinishToModelViewer(viewer, activeFinish);
       }
       setLiveBounds(measureModelBounds(viewer, activeDimensions));
+      requestAnimationFrame(() => {
+        setProjectedPx(measureProjectedBoxPx(viewer));
+      });
+    };
+
+    const onCameraChange = () => {
+      const nextPx = measureProjectedBoxPx(viewer);
+      if (nextPx) {
+        setProjectedPx((prev) =>
+          prev && prev.widthPx === nextPx.widthPx && prev.heightPx === nextPx.heightPx
+            ? prev
+            : nextPx
+        );
+      }
     };
 
     const onError = () => {
@@ -127,11 +143,13 @@ export function ModelViewer({
 
     viewer.addEventListener('progress', onProgress);
     viewer.addEventListener('load', onLoad);
+    viewer.addEventListener('camera-change', onCameraChange);
     viewer.addEventListener('error', onError);
 
     return () => {
       viewer.removeEventListener('progress', onProgress);
       viewer.removeEventListener('load', onLoad);
+      viewer.removeEventListener('camera-change', onCameraChange);
       viewer.removeEventListener('error', onError);
     };
   }, [activated, viewerReady, resolvedModelUrl, activeDimensions, baseDimensions, activeFinish]);
@@ -319,7 +337,7 @@ export function ModelViewer({
             '--min-hotspot-opacity': '1',
           }}
         >
-          <LiveDimensionHotspots bounds={liveBounds} visible={showBounds} />
+          <LiveDimensionHotspots bounds={liveBounds} projectedPx={projectedPx} visible={showBounds} />
         </model-viewer>
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -357,22 +375,25 @@ export function ModelViewer({
         {(activeDimensions || liveBounds) && (() => {
           const w = activeDimensions?.widthCm ?? liveBounds?.widthCm;
           const h = activeDimensions?.heightCm ?? liveBounds?.heightCm;
-          const d = activeDimensions?.depthCm ?? liveBounds?.depthCm ?? null;
-          const formatted = formatInchesAndCm(w, h, d);
+          const lb = `${Math.round(w)} × ${Math.round(h)}`;
+          const px =
+            projectedPx?.widthPx && projectedPx?.heightPx
+              ? ` • ${projectedPx.widthPx} × ${projectedPx.heightPx} px`
+              : '';
           return (
             <button
               type="button"
               onClick={() => setShowBounds((v) => !v)}
-              title="Toggle real-time bounding box"
+              title={formatInchesAndCm(w, h).fullLabel}
               className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg backdrop-blur-md border shadow-forma-sm text-[11px] font-mono font-semibold shrink-0 transition-colors ${
                 showBounds
-                  ? 'bg-slate-900/90 border-emerald-400 text-emerald-300'
+                  ? 'bg-slate-900/90 border-white/85 text-white'
                   : 'bg-white/92 border-forma-border text-forma-text'
               }`}
             >
               <Ruler className="w-3 h-3" />
               <span>
-                {formatted.inchesLabel} &bull; {formatted.cmLabel}
+                ({lb}){px}
               </span>
             </button>
           );

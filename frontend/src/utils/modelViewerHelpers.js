@@ -198,6 +198,29 @@ export function parseShopifyVariantsParam(searchParams) {
   }
 }
 
+export function measureProjectedBoxPx(viewer) {
+  if (!viewer || typeof viewer.queryHotspot !== 'function') return null;
+  try {
+    const names = ['hotspot-bbox-tl', 'hotspot-bbox-tr', 'hotspot-bbox-bl', 'hotspot-bbox-br'];
+    const xs = [];
+    const ys = [];
+    for (const name of names) {
+      const hs = viewer.queryHotspot(name);
+      const pos = hs?.canvasPosition;
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        xs.push(pos.x);
+        ys.push(pos.y);
+      }
+    }
+    if (xs.length < 2 || ys.length < 2) return null;
+    const widthPx = Math.max(1, Math.round(Math.max(...xs) - Math.min(...xs)));
+    const heightPx = Math.max(1, Math.round(Math.max(...ys) - Math.min(...ys)));
+    return { widthPx, heightPx };
+  } catch {
+    return null;
+  }
+}
+
 export function syncSelectedSizeToStorefront(size) {
   if (!size || typeof window === 'undefined') return;
   try {
